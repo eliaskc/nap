@@ -76,6 +76,7 @@ export const rekeyNap = Effect.fn("rekeyNap")(function* (
     move("versions"),
     move("site_viewers"),
     move("access_requests"),
+    move("share_notices"),
     move("site_documents"),
     move("comments"),
     move("artifact_frames"),

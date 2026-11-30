@@ -1,11 +1,12 @@
-# The Slack app for access requests (napConfig.accessRequests with "slack"). Create it at
+# The Slack app for access requests and share notifications (napConfig.accessRequests or
+# napConfig.shareNotifications with "slack"). Create it at
 # https://api.slack.com/apps → Create New App → From a manifest, paste this, and replace
 # <root> with the Nap's domain. Install it to the workspace, then set the config repository
 # secrets NAP_SLACK_BOT_TOKEN (OAuth & Permissions → Bot User OAuth Token) and
 # NAP_SLACK_SIGNING_SECRET (Basic Information → Signing Secret).
 display_information:
   name: Nap
-  description: Tells you when someone asks for access to your naps.
+  description: Tells you when someone asks for access to your naps or shares a nap with you.
   background_color: "#18181b"
 features:
   # Requests arrive in the app's Messages tab. Nobody needs to write back.

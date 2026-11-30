@@ -15,6 +15,7 @@ import {
   type SiteKind,
 } from "~/lib/uploads";
 import { DEFAULT_NAP_TYPE, type NapType } from "~/lib/nap-types";
+import { notifyNewViewers } from "~/lib/share-notifications";
 import { checkSourceCommit } from "~/lib/sources";
 import { insertVersion, type VersionSource } from "~/lib/versions";
 import { Database, sql } from "~/server/database";
@@ -301,6 +302,7 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
         ),
       );
     visibility = access.visibility;
+    if (visibility === "selected") yield* notifyNewViewers(identity.email, slug);
   }
 
   return {

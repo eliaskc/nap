@@ -143,7 +143,8 @@ const routeRequest = Effect.fn("routeRequest")(function* (
   if (target.type === "dashboard" && isFramePath(url.pathname)) {
     return yield* handleFrameRequest(request);
   }
-  // Slack, when an owner clicks a button on an access request. Checks Slack's signature.
+  // Slack, when someone clicks a button on an access request or a share notification. Checks
+  // Slack's signature.
   if (target.type === "dashboard" && url.pathname === "/_nap/hooks/slack") {
     return yield* handleSlackHook(request, place);
   }

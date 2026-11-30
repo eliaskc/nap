@@ -8,7 +8,17 @@ import { decideAccessRequest, isAccessDecision } from "~/lib/access-requests";
 import { EVERYONE_LABEL } from "~/lib/deployment-text";
 import type { NapPlace } from "~/lib/nap-urls";
 import { failText, HttpError } from "~/server/http";
-import { inBackground, Settings, type SlackApp } from "~/server/platform";
+import { handleShareAction, isShareAction, type SlackAction } from "~/lib/share-notifications";
+import {
+  callSlack,
+  esc,
+  logSlackError,
+  respondToSlack,
+  slackApp,
+  slackUserByEmail,
+  slackUserEmail,
+} from "~/lib/slack-api";
+import { inBackground, type SlackApp } from "~/server/platform";
 
 /**
  * The Slack channel for access requests. The Nap Slack app sends the owner a direct message with
@@ -17,47 +27,9 @@ import { inBackground, Settings, type SlackApp } from "~/server/platform";
  * they own the nap, so a forwarded message cannot be answered by someone else.
  *
  * The Slack app needs the bot scopes chat:write, users:read, and users:read.email, and
- * Interactivity on with the request URL https://<root>/_nap/hooks/slack.
+ * Interactivity on with the request URL https://<root>/_nap/hooks/slack. The same hook takes the
+ * clicks on share notifications (share-notifications.ts).
  */
-
-type SlackResponse = { ok: boolean; error?: string; [key: string]: unknown };
-
-/** One Slack Web API call. Never fails: a network error is `{ ok: false }`. */
-const callSlack = (
-  app: SlackApp,
-  method: string,
-  params: Record<string, unknown>,
-  /** users.* methods take form fields, not JSON. */
-  form = false,
-) =>
-  Effect.promise(async (): Promise<SlackResponse> => {
-    try {
-      const response = await fetch(`https://slack.com/api/${method}`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${app.botToken}`,
-          "content-type": form
-            ? "application/x-www-form-urlencoded"
-            : "application/json; charset=utf-8",
-        },
-        body: form
-          ? new URLSearchParams(params as Record<string, string>).toString()
-          : JSON.stringify(params),
-      });
-      return (await response.json()) as SlackResponse;
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  });
-
-const logSlackError = (what: string, response: SlackResponse) =>
-  Effect.logWarning(`Slack ${what} failed`).pipe(
-    Effect.annotateLogs({ error: response.error ?? "unknown" }),
-  );
-
-/** Slack's mrkdwn: these three must be escaped in text. */
-const esc = (value: string) =>
-  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const nameOf = (request: AccessRequestInfo) =>
   request.requesterName?.trim() || request.requesterEmail;
@@ -126,10 +98,6 @@ function answeredBlocks(request: AccessRequestInfo) {
   return [{ type: "section", text: { type: "mrkdwn", text: answeredText(request) } }];
 }
 
-const slackApp = Effect.gen(function* () {
-  return (yield* Settings).slack;
-});
-
 export const slackChannel: AccessRequestChannel = {
   name: "slack",
   label: "Slack",
@@ -140,17 +108,8 @@ export const slackChannel: AccessRequestChannel = {
         yield* Effect.logWarning("Access requests go to Slack, but the Slack app is not set up");
         return null;
       }
-      const user = yield* callSlack(
-        app,
-        "users.lookupByEmail",
-        { email: request.ownerEmail },
-        true,
-      );
-      const userId = (user.user as { id?: string } | undefined)?.id;
-      if (!user.ok || !userId) {
-        yield* logSlackError("users.lookupByEmail", user);
-        return null;
-      }
+      const userId = yield* slackUserByEmail(app, request.ownerEmail);
+      if (!userId) return null;
       const posted = yield* callSlack(app, "chat.postMessage", {
         channel: userId,
         text: `${nameOf(request)} asks for access to ${request.title}`,
@@ -213,7 +172,7 @@ type BlockActionsPayload = {
   type?: string;
   user?: { id?: string };
   response_url?: string;
-  actions?: Array<{ action_id?: string; value?: string }>;
+  actions?: Array<SlackAction>;
 };
 
 /**
@@ -245,6 +204,13 @@ export const handleSlackHook = Effect.fn("handleSlackHook")(function* (
     return yield* failText(400, "Bad payload");
   }
   const action = payload.actions?.[0];
+  if (payload.type === "block_actions" && action && isShareAction(action)) {
+    yield* inBackground(
+      handleShareAction(app, payload.user?.id ?? "", action, payload.response_url, place),
+      "Answering a share notification from Slack failed",
+    );
+    return new Response(null, { status: 200 });
+  }
   const decision = action?.action_id?.startsWith("access:")
     ? action.action_id.slice("access:".length)
     : "";
@@ -273,23 +239,11 @@ const answerFromSlack = Effect.fn("answerFromSlack")(function* (
   responseUrl: string | undefined,
   place: NapPlace,
 ) {
-  const info = yield* callSlack(app, "users.info", { user: userId }, true);
-  const email = (info.user as { profile?: { email?: string } } | undefined)?.profile?.email ?? "";
-  /** Answers through the message's response URL, which needs no token. */
-  const respond = (message: Record<string, unknown>) =>
-    responseUrl?.startsWith("https://hooks.slack.com/")
-      ? Effect.promise(() =>
-          fetch(responseUrl, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(message),
-          }).catch(() => undefined),
-        ).pipe(Effect.asVoid)
-      : Effect.void;
+  const email = yield* slackUserEmail(app, userId);
+  const respond = (message: Record<string, unknown>) => respondToSlack(responseUrl, message);
   const tell = (text: string) =>
     respond({ response_type: "ephemeral", replace_original: false, text });
-  if (!info.ok || !email) {
-    yield* logSlackError("users.info", info);
+  if (!email) {
     return yield* tell(
       "Nap couldn't tell who you are on Slack. Answer the request on Nap instead.",
     );

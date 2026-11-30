@@ -1,6 +1,7 @@
 import { Effect, Predicate, Schema } from "effect";
 import { ensureProfile, getIdentity, type Identity } from "~/lib/nap-server";
 import { listPeople } from "~/lib/people";
+import { notifyNewViewers } from "~/lib/share-notifications";
 import { Database, sql } from "~/server/database";
 import {
   decodeOr,
@@ -113,6 +114,7 @@ export const updateSiteAccess = Effect.fn("updateSiteAccess")(function* (
     ),
   ]);
 
+  yield* notifyNewViewers(identity.email, slug);
   return json({ ok: true, visibility, viewerEmails: emails });
 });
 
@@ -173,6 +175,14 @@ export const transferOwnership = Effect.fn("transferOwnership")(function* (
           sql(
             `INSERT OR IGNORE INTO site_viewers (site_slug, email)
              SELECT ?1, ?2 FROM sites WHERE slug = ?1 AND lower(created_by_email) = ?3`,
+            slug,
+            previous,
+            email,
+          ),
+          // The previous owner knows about it: no share notification for them later.
+          sql(
+            `INSERT OR IGNORE INTO share_notices (site_slug, email, shared_by_email)
+             SELECT ?1, ?2, ?2 FROM sites WHERE slug = ?1 AND lower(created_by_email) = ?3`,
             slug,
             previous,
             email,

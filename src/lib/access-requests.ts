@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { slackChannel } from "~/lib/access-slack";
 import { ensureProfile, type Identity } from "~/lib/nap-server";
 import { napUrl, type NapKind, type NapPlace } from "~/lib/nap-urls";
+import { notifyNewViewers } from "~/lib/share-notifications";
 import { canViewSite, isSameEmail, type Visibility } from "~/lib/site-access";
 import { napConfig } from "~/nap.config";
 import { Database, sql } from "~/server/database";
@@ -299,6 +300,7 @@ export const decideAccessRequest = Effect.fn("decideAccessRequest")(function* (
       ),
       answer("id = ?", id),
     ]);
+    yield* notifyNewViewers(owner, row.slug);
   } else if (decision === "everyone") {
     yield* db.batch([
       sql(

@@ -169,6 +169,11 @@ the secrets and a deploy workflow that deploys this code with them.
     workspace: its bot token is the secret `NAP_SLACK_BOT_TOKEN` and its
     signing secret the secret `NAP_SLACK_SIGNING_SECRET`. Owners get a direct
     message from the app; Nap finds them by their email.
+    Share notifications use the same app: with
+    `shareNotifications: { channels: ["slack"] }`, someone added to a nap's
+    people gets a direct message once per nap (not for sharing with
+    everyone). They can mute these from the message or on `/settings`, or
+    say they would rather get email, which is only counted (`email_wishes`).
 12. **Icon (optional).** Nap's icon (`brand/AppIcon.icon`, made in Icon
     Composer) is the icon of the dashboard and of new app launchers. For your
     own, put an Icon Composer icon at `instance/icon/AppIcon.icon` and run
@@ -599,11 +604,11 @@ Agents get everything they need from `GET /_nap/api/instructions`.
 These are the only paths that bypass Access. Each one has its own Access
 application in `alchemy.run.ts`, and the Worker checks a credential itself:
 
-| Path                | Access app            | Credential                                            |
-| ------------------- | --------------------- | ----------------------------------------------------- |
-| `/_nap/api/*`       | `AgentApiAccess`      | agent token                                           |
-| `/_nap/frame/*`     | `ArtifactFrameAccess` | frame token                                           |
-| `/_nap/hooks/slack` | `SlackHookAccess`     | Slack's signature; only with Slack access requests on |
+| Path                | Access app            | Credential                                                                   |
+| ------------------- | --------------------- | ---------------------------------------------------------------------------- |
+| `/_nap/api/*`       | `AgentApiAccess`      | agent token                                                                  |
+| `/_nap/frame/*`     | `ArtifactFrameAccess` | frame token                                                                  |
+| `/_nap/hooks/slack` | `SlackHookAccess`     | Slack's signature; only with Slack access requests or share notifications on |
 
 Code on these paths must never call `getIdentity()` or `ensureProfile()`.
 The Access headers are not set there, and a token must not keep its owner

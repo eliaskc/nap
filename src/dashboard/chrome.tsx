@@ -8,6 +8,7 @@ import {
   LogOutIcon,
   PencilIcon,
   PlayIcon,
+  SettingsIcon,
   UploadIcon,
 } from "lucide-react";
 import * as React from "react";
@@ -224,6 +225,12 @@ function AccountMenu({ profile }: { profile: Profile }) {
             <PencilIcon />
             {napConfig.avatars ? "Name and look" : "Your name"}
           </DropdownMenuItem>
+          {napConfig.shareNotifications && (
+            <DropdownMenuItem render={<a href="/settings" />}>
+              <SettingsIcon />
+              Settings
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem render={<a href="/cdn-cgi/access/logout" />}>
             <LogOutIcon />
             Sign in with another account

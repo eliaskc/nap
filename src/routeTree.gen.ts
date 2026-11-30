@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as InstallRouteImport } from './routes/install'
 import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as AppsRouteImport } from './routes/apps'
@@ -22,6 +23,7 @@ import { Route as ApiUploadRouteImport } from './routes/api/upload'
 import { Route as ApiTokensRouteImport } from './routes/api/tokens'
 import { Route as ApiTestflightRouteImport } from './routes/api/testflight'
 import { Route as ApiSitesRouteImport } from './routes/api/sites'
+import { Route as ApiSettingsRouteImport } from './routes/api/settings'
 import { Route as ApiPushRouteImport } from './routes/api/push'
 import { Route as ApiProfileRouteImport } from './routes/api/profile'
 import { Route as ApiPeopleRouteImport } from './routes/api/people'
@@ -46,6 +48,11 @@ import { Route as ApiDraftsIdPreviewSplatRouteImport } from './routes/api/drafts
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InstallRoute = InstallRouteImport.update({
@@ -106,6 +113,11 @@ const ApiTestflightRoute = ApiTestflightRouteImport.update({
 const ApiSitesRoute = ApiSitesRouteImport.update({
   id: '/api/sites',
   path: '/api/sites',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSettingsRoute = ApiSettingsRouteImport.update({
+  id: '/api/settings',
+  path: '/api/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPushRoute = ApiPushRouteImport.update({
@@ -215,6 +227,7 @@ export interface FileRoutesByFullPath {
   '/apps': typeof AppsRoute
   '/connect': typeof ConnectRoute
   '/install': typeof InstallRoute
+  '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
   '/api/app': typeof ApiAppRoute
   '/api/apps': typeof ApiAppsRoute
@@ -222,6 +235,7 @@ export interface FileRoutesByFullPath {
   '/api/people': typeof ApiPeopleRoute
   '/api/profile': typeof ApiProfileRoute
   '/api/push': typeof ApiPushRoute
+  '/api/settings': typeof ApiSettingsRoute
   '/api/sites': typeof ApiSitesRouteWithChildren
   '/api/testflight': typeof ApiTestflightRoute
   '/api/tokens': typeof ApiTokensRouteWithChildren
@@ -250,6 +264,7 @@ export interface FileRoutesByTo {
   '/apps': typeof AppsRoute
   '/connect': typeof ConnectRoute
   '/install': typeof InstallRoute
+  '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
   '/api/app': typeof ApiAppRoute
   '/api/apps': typeof ApiAppsRoute
@@ -257,6 +272,7 @@ export interface FileRoutesByTo {
   '/api/people': typeof ApiPeopleRoute
   '/api/profile': typeof ApiProfileRoute
   '/api/push': typeof ApiPushRoute
+  '/api/settings': typeof ApiSettingsRoute
   '/api/sites': typeof ApiSitesRouteWithChildren
   '/api/testflight': typeof ApiTestflightRoute
   '/api/tokens': typeof ApiTokensRouteWithChildren
@@ -286,6 +302,7 @@ export interface FileRoutesById {
   '/apps': typeof AppsRoute
   '/connect': typeof ConnectRoute
   '/install': typeof InstallRoute
+  '/settings': typeof SettingsRoute
   '/welcome': typeof WelcomeRoute
   '/api/app': typeof ApiAppRoute
   '/api/apps': typeof ApiAppsRoute
@@ -293,6 +310,7 @@ export interface FileRoutesById {
   '/api/people': typeof ApiPeopleRoute
   '/api/profile': typeof ApiProfileRoute
   '/api/push': typeof ApiPushRoute
+  '/api/settings': typeof ApiSettingsRoute
   '/api/sites': typeof ApiSitesRouteWithChildren
   '/api/testflight': typeof ApiTestflightRoute
   '/api/tokens': typeof ApiTokensRouteWithChildren
@@ -323,6 +341,7 @@ export interface FileRouteTypes {
     | '/apps'
     | '/connect'
     | '/install'
+    | '/settings'
     | '/welcome'
     | '/api/app'
     | '/api/apps'
@@ -330,6 +349,7 @@ export interface FileRouteTypes {
     | '/api/people'
     | '/api/profile'
     | '/api/push'
+    | '/api/settings'
     | '/api/sites'
     | '/api/testflight'
     | '/api/tokens'
@@ -358,6 +378,7 @@ export interface FileRouteTypes {
     | '/apps'
     | '/connect'
     | '/install'
+    | '/settings'
     | '/welcome'
     | '/api/app'
     | '/api/apps'
@@ -365,6 +386,7 @@ export interface FileRouteTypes {
     | '/api/people'
     | '/api/profile'
     | '/api/push'
+    | '/api/settings'
     | '/api/sites'
     | '/api/testflight'
     | '/api/tokens'
@@ -393,6 +415,7 @@ export interface FileRouteTypes {
     | '/apps'
     | '/connect'
     | '/install'
+    | '/settings'
     | '/welcome'
     | '/api/app'
     | '/api/apps'
@@ -400,6 +423,7 @@ export interface FileRouteTypes {
     | '/api/people'
     | '/api/profile'
     | '/api/push'
+    | '/api/settings'
     | '/api/sites'
     | '/api/testflight'
     | '/api/tokens'
@@ -429,6 +453,7 @@ export interface RootRouteChildren {
   AppsRoute: typeof AppsRoute
   ConnectRoute: typeof ConnectRoute
   InstallRoute: typeof InstallRoute
+  SettingsRoute: typeof SettingsRoute
   WelcomeRoute: typeof WelcomeRoute
   ApiAppRoute: typeof ApiAppRoute
   ApiAppsRoute: typeof ApiAppsRoute
@@ -436,6 +461,7 @@ export interface RootRouteChildren {
   ApiPeopleRoute: typeof ApiPeopleRoute
   ApiProfileRoute: typeof ApiProfileRoute
   ApiPushRoute: typeof ApiPushRoute
+  ApiSettingsRoute: typeof ApiSettingsRoute
   ApiSitesRoute: typeof ApiSitesRouteWithChildren
   ApiTestflightRoute: typeof ApiTestflightRoute
   ApiTokensRoute: typeof ApiTokensRouteWithChildren
@@ -456,6 +482,13 @@ declare module '@tanstack/react-router' {
       path: '/welcome'
       fullPath: '/welcome'
       preLoaderRoute: typeof WelcomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/install': {
@@ -540,6 +573,13 @@ declare module '@tanstack/react-router' {
       path: '/api/sites'
       fullPath: '/api/sites'
       preLoaderRoute: typeof ApiSitesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/settings': {
+      id: '/api/settings'
+      path: '/api/settings'
+      fullPath: '/api/settings'
+      preLoaderRoute: typeof ApiSettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/push': {
@@ -761,6 +801,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppsRoute: AppsRoute,
   ConnectRoute: ConnectRoute,
   InstallRoute: InstallRoute,
+  SettingsRoute: SettingsRoute,
   WelcomeRoute: WelcomeRoute,
   ApiAppRoute: ApiAppRoute,
   ApiAppsRoute: ApiAppsRoute,
@@ -768,6 +809,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPeopleRoute: ApiPeopleRoute,
   ApiProfileRoute: ApiProfileRoute,
   ApiPushRoute: ApiPushRoute,
+  ApiSettingsRoute: ApiSettingsRoute,
   ApiSitesRoute: ApiSitesRouteWithChildren,
   ApiTestflightRoute: ApiTestflightRoute,
   ApiTokensRoute: ApiTokensRouteWithChildren,

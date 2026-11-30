@@ -162,6 +162,16 @@ export type NapConfig = {
    */
   accessRequests?: { channels: Array<"slack"> };
   /**
+   * Share notifications: someone added to a nap's people hears about it once, through these
+   * channels, and can mute them (from the message, or on /settings). Sharing with everyone tells
+   * no one. Off when left out.
+   *
+   * - "slack": a direct message from the Nap Slack app, found by the person's email. Needs
+   *   NAP_SLACK_BOT_TOKEN and NAP_SLACK_SIGNING_SECRET, and makes <root>/_nap/hooks/slack skip
+   *   Access (Slack calls it when someone mutes them from the message).
+   */
+  shareNotifications?: { channels: Array<"slack"> };
+  /**
    * Example requests the dashboard rotates through under "Ask your agent", such as
    * `{ kind: "site", text: "where we vote on the offsite venue" }`. Each reads after
    * "Make me a site", "Make me an artifact", or "Make me an app". Optional: Nap has generic ones.

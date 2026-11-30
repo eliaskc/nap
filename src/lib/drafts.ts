@@ -25,6 +25,7 @@ import {
   UNTITLED_NAP,
   type SiteKind,
 } from "~/lib/uploads";
+import { notifyNewViewers } from "~/lib/share-notifications";
 import { insertVersion } from "~/lib/versions";
 import {
   DEFAULT_NAP_TYPE,
@@ -580,6 +581,8 @@ export const claimDraft = Effect.fn("claimDraft")(function* (
       () => fail(409, "That URL is already taken"),
     ),
   );
+
+  if (visibility === "selected") yield* notifyNewViewers(identity.email, target);
 
   return json({
     ok: true,

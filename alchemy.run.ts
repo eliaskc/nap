@@ -135,9 +135,10 @@ export const ArtifactFrameAccess = Cloudflare.Access.Application(
   }),
 ).pipe(RemovalPolicy.retain());
 
-// Slack, for access requests (napConfig.accessRequests with "slack"). Slack calls this path when
-// an owner clicks a button on a request, without an Access session. The Worker checks Slack's
-// signature, and that the person who clicked owns the nap. Only made when Slack is on.
+// Slack, for access requests and share notifications (napConfig.accessRequests or
+// napConfig.shareNotifications with "slack"). Slack calls this path when someone clicks a button
+// on a message, without an Access session. The Worker checks Slack's signature, and asks Slack who
+// clicked (only the owner can answer a request). Only made when Slack is on.
 export const SlackHookAccess = Cloudflare.Access.Application(
   "SlackHookAccess",
   Effect.gen(function* () {
@@ -238,8 +239,8 @@ export class NapWorker extends Cloudflare.Website.Vite<NapWorker>()(
     // {"AMPLITUDE_API_KEY": "..."}. Optional on every stage; an extension without its secrets
     // answers that it is not set up.
     const extensionSecrets = yield* optional("NAP_EXTENSION_SECRETS");
-    // Access requests through Slack: the Slack app's bot token and signing secret. Optional;
-    // without them, requests reach nobody on Slack and the page says so.
+    // Access requests and share notifications through Slack: the Slack app's bot token and signing
+    // secret. Optional; without them, nobody hears on Slack.
     const slackBotToken = yield* optional("NAP_SLACK_BOT_TOKEN");
     const slackSigningSecret = yield* optional("NAP_SLACK_SIGNING_SECRET");
     // A separate content domain: its Access application's audience, which the Worker checks on
@@ -438,7 +439,12 @@ export default Alchemy.Stack(
       }
       yield* AgentApiAccess;
       yield* ArtifactFrameAccess;
-      if (napConfig.accessRequests?.channels.includes("slack")) yield* SlackHookAccess;
+      if (
+        napConfig.accessRequests?.channels.includes("slack") ||
+        napConfig.shareNotifications?.channels.includes("slack")
+      ) {
+        yield* SlackHookAccess;
+      }
     }
     const worker = yield* NapWorker.pipe(RemovalPolicy.retain());
     const database = yield* Database;
