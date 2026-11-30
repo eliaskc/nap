@@ -72,6 +72,8 @@ function setup() {
   const env = {
     DB,
     NAP_ROOT_DOMAIN: "nap.test",
+    // Whatever the instance's content domain, naps on their own host are at <name>.nap.test.
+    NAP_CONTENT_DOMAIN: "nap.test",
     NAP_SLACK_BOT_TOKEN: "xoxb-test",
     NAP_SLACK_SIGNING_SECRET: SECRET,
   };
