@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import * as Alchemy from "alchemy";
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Output from "alchemy/Output";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import { Stack } from "alchemy/Stack";
 import * as Config from "effect/Config";
@@ -148,21 +149,6 @@ export const SlackHookAccess = Cloudflare.Access.Application(
       domain: `${ROOT_DOMAIN}/_nap/hooks/slack`,
       policies: yield* bypassPolicies("nap-slack-hook"),
       appLauncherVisible: false,
-    };
-  }),
-).pipe(RemovalPolicy.retain());
-
-// The naps' hosts: <content>/* and *.<content>/* with a separate content domain, else *.<root>/*.
-// Nap's page at <root>/<name> shows each nap in a frame from its host, where Access's cookie would
-// be a third-party cookie and its login pages cannot be framed. So Access lets these hosts
-// through, and the Worker checks a session of its own on every request there, which only that
-// Access-protected page can open (src/lib/host-sessions.ts).
-export const ContentAccess = Cloudflare.Access.Application(
-  "ContentAccess",
-  Effect.gen(function* () {
-    return {
-      ...contentAccess(productionSettings())!,
-      policies: yield* bypassPolicies("nap-content"),
     };
   }),
 ).pipe(RemovalPolicy.retain());
@@ -401,7 +387,7 @@ export default Alchemy.Stack(
           comment: record.comment,
         }).pipe(RemovalPolicy.retain());
       }
-      yield* Cloudflare.Access.Application("HumanAccess", {
+      const humanAccess = yield* Cloudflare.Access.Application("HumanAccess", {
         ...settings.humanAccess!,
         policies: settings.accessPolicies?.length
           ? settings.accessPolicies.map((id, index) => ({ id, precedence: index + 1 }))
@@ -426,7 +412,28 @@ export default Alchemy.Stack(
           ).pipe(RemovalPolicy.retain());
         }
       }
-      yield* ContentAccess;
+      // The naps' hosts: <content>/* and *.<content>/* with a separate content domain, else
+      // *.<root>/*. Nap's page at <root>/<name> shows each nap in a frame from its host, where
+      // Access's cookie would be a third-party cookie and its login pages cannot be framed. So
+      // Access lets these hosts through, and the Worker checks a session of its own on every
+      // request there, which only that Access-protected page can open (src/lib/host-sessions.ts).
+      yield* Cloudflare.Access.Application(
+        "ContentAccess",
+        Effect.gen(function* () {
+          return {
+            ...contentAccess(settings)!,
+            // Taken from HumanAccess for the order, not for the name: Cloudflare refuses a
+            // destination another application still holds, and Alchemy reconciles resources in
+            // parallel unless one consumes another's output. When an instance starts (or stops)
+            // using a separate content domain, HumanAccess has to let go of *.<root>/* before
+            // ContentAccess claims it: otherwise the deploy fails with AccessDestinationConflict
+            // and leaves *.<root> without an application until the next run. Consuming an output of
+            // HumanAccess makes Alchemy wait for it; the name comes out "nap-content" as before.
+            name: Output.interpolate`${humanAccess.name}-content`,
+            policies: yield* bypassPolicies("nap-content"),
+          };
+        }),
+      ).pipe(RemovalPolicy.retain());
       yield* AgentApiAccess;
       yield* ArtifactFrameAccess;
       if (
