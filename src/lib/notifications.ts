@@ -443,7 +443,11 @@ function resolveOpen(source: NotificationSource, open: string) {
   if (!open) return home;
   let url: URL;
   try {
-    url = new URL(open, home);
+    // A path in the nap: below its home, <root>/<name>/<path>.
+    url =
+      source.kind === "site" && open.startsWith("/") && !open.startsWith("//")
+        ? new URL(home.replace(/\/$/, "") + open)
+        : new URL(open, home.endsWith("/") ? home : `${home}/`);
   } catch {
     return null;
   }

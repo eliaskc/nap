@@ -1,17 +1,16 @@
 // Checks a Nap with a separate content domain against a new local Alchemy stage: naps on their
-// own host served at <name>.<content> behind the content domain's Access application (a local
-// stand-in for its signing keys), old <name>.<root> hosts that only redirect, naps in the frame
-// unaffected, and content hosts that serve nothing but their one nap. Never touches production.
-import { createServer, request as httpRequest } from "node:http";
+// own host at <root>/<name>, framed from <name>.<content> with a session that only that page
+// opens, old <name>.<root> hosts that only redirect, naps in the frame unaffected, and content
+// hosts that serve nothing but their one nap, to its own pages. Never touches production.
+// (pnpm test:own-host checks the same in a browser.)
+import { request as httpRequest } from "node:http";
 import assert from "node:assert/strict";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { napConfig } from "../../nap.config.ts";
 import { startLocalNap } from "../lib/local-nap.mjs";
 
 const PORT = 8795;
 const ROOT = napConfig.rootDomain;
 const CONTENT = "napcontent.test";
-const AUD = "content-aud";
 const OWNER = "owner@example.com";
 const OTHER = "other@example.com";
 
@@ -112,42 +111,16 @@ async function signIn(email) {
   return exchanged.json.token;
 }
 
-// A stand-in for the Access team: its signing keys, and the JWTs Access would add.
-const { publicKey, privateKey } = await generateKeyPair("RS256");
-const jwk = { ...(await exportJWK(publicKey)), kid: "local", alg: "RS256" };
-const keys = createServer((request, response) => {
-  if (request.url !== "/cdn-cgi/access/certs") return response.writeHead(404).end();
-  response.setHeader("content-type", "application/json");
-  response.end(JSON.stringify({ keys: [jwk] }));
-});
-await new Promise((resolve) => keys.listen(0, "127.0.0.1", resolve));
-const ISSUER = `http://127.0.0.1:${keys.address().port}`;
-const jwt = (email, aud = AUD) =>
-  new SignJWT({ email })
-    .setProtectedHeader({ alg: "RS256", kid: "local" })
-    .setIssuer(ISSUER)
-    .setAudience(aud)
-    .setIssuedAt()
-    .setExpirationTime("1h")
-    .sign(privateKey);
-/** What Access adds to a request on the content domain, for `email`. */
-const contentSession = async (email) => ({
-  "cf-access-authenticated-user-email": email,
-  "cf-access-jwt-assertion": await jwt(email),
-});
 /** What Access adds on the root. The Worker reads the header there. */
 const rootSession = (email) => ({ "cf-access-authenticated-user-email": email, ...as(email) });
+const ROOT_ORIGIN = `https://${ROOT}`;
 
 let nap;
 try {
   nap = await startLocalNap({
     port: PORT,
     label: "content",
-    vars: {
-      NAP_CONTENT_DOMAIN: CONTENT,
-      NAP_ACCESS_ISSUER: ISSUER,
-      NAP_CONTENT_ACCESS_AUD: AUD,
-    },
+    vars: { NAP_CONTENT_DOMAIN: CONTENT },
   });
   const ownerToken = await signIn(OWNER);
   await signIn(OTHER);
@@ -160,7 +133,7 @@ try {
     );
   }
 
-  // Publishing: the agent API names the content domain for naps on their own host.
+  // Publishing: every nap's URL is on the root, also on its own host.
   const page = `<!doctype html><title>Hosted</title><script src="/_nap/client.js"></script><h1>hosted</h1>`;
   const hosted = await call("/_nap/api/naps?name=hosted&ownHost=true&access=everyone", {
     method: "POST",
@@ -169,7 +142,8 @@ try {
     body: page,
   });
   assert.equal(hosted.status, 201, hosted.text);
-  assert.equal(hosted.json.url, `https://hosted.${CONTENT}/`);
+  assert.equal(hosted.json.url, `https://${ROOT}/hosted`);
+  assert.equal(hosted.json.ownHost, true);
   const framed = await call("/_nap/api/naps?name=framed&access=everyone", {
     method: "POST",
     host: ROOT,
@@ -179,31 +153,112 @@ try {
   assert.equal(framed.status, 201, framed.text);
   assert.equal(framed.json.url, `https://${ROOT}/framed`);
   const listed = await call("/_nap/api/naps", { host: ROOT, headers: bearer(ownerToken) });
-  assert.equal(listed.json.naps.find((n) => n.id === "hosted").url, `https://hosted.${CONTENT}/`);
-  // The instructions show the content domain.
-  const instructions = await call("/_nap/api/instructions", { host: ROOT });
+  assert.equal(listed.json.naps.find((n) => n.id === "hosted").url, `https://${ROOT}/hosted`);
+  // The instructions name the host, for what location.origin is there.
+  const instructions = await call("/_nap/api/instructions/sites", { host: ROOT });
   assert.ok(instructions.text.includes(`https://<name>.${CONTENT}`), "instructions");
 
   const hostedHost = `hosted.${CONTENT}`;
-  const content = async (path, { email = OTHER, host = hostedHost, ...options } = {}) =>
+  const hostedOrigin = `https://${hostedHost}`;
+
+  /** Nap's page at <root>/hosted, as `email`: it frames the host, with an entry token. */
+  const viewer = async (email, path = "/hosted") => {
+    const res = await call(path, {
+      host: ROOT,
+      headers: { ...rootSession(email), "sec-fetch-dest": "document" },
+    });
+    assert.equal(res.status, 200, res.text);
+    return {
+      text: res.text,
+      src: res.text.match(/data-src="([^"]+)"/)?.[1],
+      origin: res.text.match(/data-host-origin="([^"]+)"/)?.[1],
+      entry: res.text.match(/data-entry="([^"]+)"/)?.[1],
+      csp: res.headers["content-security-policy"],
+    };
+  };
+  /** What the page does with its entry token: a session cookie for the host. */
+  const enter = async (entry, { host = hostedHost, origin = ROOT_ORIGIN } = {}) =>
+    call("/_nap/enter", {
+      method: "POST",
+      host,
+      headers: {
+        origin,
+        "content-type": "application/x-www-form-urlencoded",
+        "sec-fetch-site": "cross-site",
+        "sec-fetch-mode": "cors",
+      },
+      body: new URLSearchParams({ token: entry }).toString(),
+    });
+  const sessionFor = async (email) => {
+    const opened = await enter((await viewer(email)).entry);
+    assert.equal(opened.status, 204, opened.text);
+    return []
+      .concat(opened.headers["set-cookie"])
+      .map((cookie) => cookie.split(";")[0])
+      .join("; ");
+  };
+
+  // The page at <root>/hosted frames its host, with the path and query.
+  const shown = await viewer(OTHER, "/hosted/notes?x=1");
+  assert.equal(shown.src, `${hostedOrigin}/notes?x=1`);
+  assert.equal(shown.origin, hostedOrigin);
+  assert.match(shown.entry, /^[A-Za-z0-9_-]{43}$/);
+  assert.match(shown.csp, new RegExp(`frame-src 'self' ${hostedOrigin}`));
+  assert.match(shown.csp, new RegExp(`connect-src 'self' ${hostedOrigin}`));
+  assert.match(shown.text, /allow-same-origin/);
+  // Only Nap's page may spend an entry token: not another nap's page, nor one in Nap's frame.
+  assert.equal((await enter(shown.entry, { origin: `https://framed.${CONTENT}` })).status, 403);
+  assert.equal((await enter(shown.entry, { origin: "null" })).status, 403);
+  // A token for another nap's host does nothing there.
+  assert.equal((await enter(shown.entry, { host: `framed.${CONTENT}` })).status, 403);
+  // A new one while the page is open.
+  const renewed = await call("/hosted/_nap/host", {
+    method: "POST",
+    host: ROOT,
+    headers: { ...rootSession(OTHER), "sec-fetch-site": "same-origin" },
+  });
+  assert.equal(renewed.status, 200, renewed.text);
+  assert.match(renewed.json.token, /^[A-Za-z0-9_-]{43}$/);
+  const crossRenew = await call("/hosted/_nap/host", {
+    method: "POST",
+    host: ROOT,
+    headers: { ...rootSession(OTHER), "sec-fetch-site": "same-site" },
+  });
+  assert.equal(crossRenew.status, 403, "not from other sites");
+
+  const cookie = await sessionFor(OTHER);
+  assert.match(cookie, /__Host-nap-session=/);
+  const content = async (path, { host = hostedHost, headers = {}, ...options } = {}) =>
     call(path, {
       host,
       ...options,
-      headers: { ...(await contentSession(email)), ...options.headers },
+      headers: { cookie, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", ...headers },
     });
+  const frameLoad = {
+    "sec-fetch-site": "cross-site",
+    "sec-fetch-mode": "navigate",
+    "sec-fetch-dest": "iframe",
+  };
 
-  // The nap on its content host: its page, window.nap, its data, and a channel socket.
-  const home = await content("/", { headers: { "sec-fetch-dest": "document" } });
+  // The nap on its host: its page (in the frame, telling Nap's page where it is), window.nap,
+  // its data, and a channel socket.
+  const home = await content("/", { headers: frameLoad });
   assert.equal(home.status, 200, home.text);
   assert.match(home.text, /<h1>hosted<\/h1>/);
+  assert.match(home.text, /nap:location/, "the frame script");
+  assert.equal(
+    home.headers["content-security-policy"],
+    `frame-ancestors 'self' ${ROOT_ORIGIN}`,
+    "only Nap's page frames it",
+  );
   assert.equal((await content("/_nap/client.js")).status, 200);
   const me = await content("/_nap/me");
   assert.equal(me.status, 200, me.text);
-  assert.equal(me.json.email, OTHER, "the person from the content session");
+  assert.equal(me.json.email, OTHER, "the person from the session");
   assert.equal((await content("/_nap/people")).status, 200);
   const written = await content("/_nap/data/scores", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", origin: hostedOrigin },
     body: JSON.stringify({ points: 3 }),
   });
   assert.equal(written.status, 201, written.text);
@@ -211,38 +266,46 @@ try {
   assert.equal(scores.status, 200, scores.text);
   assert.equal(scores.json.documents.length, 1);
   assert.equal(scores.json.documents[0].createdBy, OTHER);
-  assert.equal((await content("/_nap/access")).status, 200, "the Share widget's access API");
   assert.equal(
     await upgrade("/_nap/channel/lobby", {
       host: hostedHost,
-      headers: await contentSession(OTHER),
+      headers: { cookie, origin: hostedOrigin },
     }),
     101,
     "a channel socket",
   );
   assert.equal(
-    await upgrade("/_nap/channel/lobby", { host: hostedHost, headers: rootSession(OTHER) }),
+    await upgrade("/_nap/channel/lobby", {
+      host: hostedHost,
+      headers: { cookie, origin: `https://framed.${CONTENT}` },
+    }),
     403,
-    "no socket without the content session",
+    "not from another nap's page",
+  );
+  assert.equal(
+    await upgrade("/_nap/channel/lobby", { host: hostedHost, headers: { origin: hostedOrigin } }),
+    401,
+    "no socket without a session",
   );
   const favicon = await content("/favicon.ico");
   assert.equal(favicon.status, 200, "Nap's favicon for naps without one");
 
-  // Identity: only a JWT for the content application opens content hosts. A root session (the
-  // header alone, or a JWT for another audience) and the local dev header do not.
-  assert.equal((await call("/", { host: hostedHost, headers: rootSession(OTHER) })).status, 403);
-  assert.equal((await call("/_nap/me", { host: hostedHost, headers: as(OTHER) })).status, 403);
-  const rootJwt = {
-    "cf-access-authenticated-user-email": OTHER,
-    "cf-access-jwt-assertion": await jwt(OTHER, "root-aud"),
-  };
-  assert.equal((await call("/_nap/me", { host: hostedHost, headers: rootJwt })).status, 403);
-  // The verified email wins over a header that says otherwise.
-  const spoofed = await call("/_nap/me", {
-    host: hostedHost,
-    headers: { ...(await contentSession(OTHER)), "cf-access-authenticated-user-email": OWNER },
+  // Identity: only the session. Access's headers and the local dev header count for nothing here.
+  for (const headers of [rootSession(OTHER), as(OTHER)]) {
+    const res = await call("/_nap/me", {
+      host: hostedHost,
+      headers: { ...headers, "sec-fetch-site": "same-origin" },
+    });
+    assert.equal(res.status, 401);
+  }
+  const spoofed = await content("/_nap/me", {
+    headers: { "cf-access-authenticated-user-email": OWNER, "x-nap-dev-email": OWNER },
   });
   assert.equal(spoofed.json.email, OTHER);
+  // Other pages with the cookie (other naps, naps in Nap's frame) get nothing.
+  for (const site of ["same-site", "cross-site"]) {
+    assert.equal((await content("/_nap/me", { headers: { "sec-fetch-site": site } })).status, 403);
+  }
 
   // Strict host dispatch: nothing but this nap on its host.
   for (const path of [
@@ -259,8 +322,6 @@ try {
     "/_nap/drafts",
     `/_nap/frame/${"x".repeat(43)}/`,
     "/_nap/hooks/slack",
-    // (/_nap/comments.js, a static script, is the dashboard's only: in production the Worker
-    // runs first; in dev Vite serves it on every host.)
     "/_nap/unknown",
   ]) {
     const res = await content(path);
@@ -270,48 +331,59 @@ try {
       `${path} on a content host: ${res.status} ${res.text.slice(0, 80)}`,
     );
   }
-  const slack = await content("/_nap/hooks/slack", { method: "POST", body: "x" });
+  const slack = await content("/_nap/hooks/slack", {
+    method: "POST",
+    headers: { origin: hostedOrigin },
+    body: "x",
+  });
   assert.equal(slack.status, 404);
   const otherData = await content("/_nap/data/@framed/scores");
   assert.equal(otherData.status, 403, "another nap's data only when its nap.json allows it");
 
-  // A nap in the frame, by name on the content domain: to <root>/<name>.
-  const framedOnContent = await content("/notes?x=1", { host: `framed.${CONTENT}` });
-  assert.equal(framedOnContent.status, 302);
-  assert.equal(framedOnContent.headers.location, `https://${ROOT}/framed/notes?x=1`);
-  // Unknown names: not found, and only for people with a content session.
-  assert.equal((await content("/", { host: `nobody.${CONTENT}` })).status, 404);
-  assert.equal((await call("/", { host: `nobody.${CONTENT}` })).status, 403);
-  assert.equal((await content("/", { host: `a.b.${CONTENT}` })).status, 404);
-  assert.equal((await call("/", { host: `a.b.${CONTENT}` })).status, 403);
+  // Tabs that open a host go to the nap's page on the root.
+  const tab = {
+    "sec-fetch-site": "none",
+    "sec-fetch-mode": "navigate",
+    "sec-fetch-dest": "document",
+  };
+  for (const [host, path, location] of [
+    [hostedHost, "/notes?x=1", `${ROOT_ORIGIN}/hosted/notes?x=1`],
+    [`framed.${CONTENT}`, "/notes?x=1", `${ROOT_ORIGIN}/framed/notes?x=1`],
+    [`nobody.${CONTENT}`, "/", `${ROOT_ORIGIN}/nobody`],
+  ]) {
+    const res = await call(path, { host, headers: tab });
+    assert.equal(res.status, 302, host);
+    assert.equal(res.headers.location, location);
+  }
+  // Without a session, nothing else.
+  assert.equal((await call("/", { host: `nobody.${CONTENT}` })).status, 401);
+  assert.equal((await call("/", { host: `a.b.${CONTENT}` })).status, 404);
   // The apex and www: to the dashboard.
   for (const host of [CONTENT, `www.${CONTENT}`]) {
-    const apex = await content("/anything", { host });
+    const apex = await call("/anything", { host });
     assert.equal(apex.status, 302, host);
     assert.equal(apex.headers.location, `https://${ROOT}/`);
-    assert.equal((await call("/", { host })).status, 403, `${host} without a session`);
   }
 
-  // The old host only redirects, with path and query, and serves nothing.
+  // The old host only redirects, to the root, and serves nothing.
   const oldHost = `hosted.${ROOT}`;
   const old = await call("/games/a?x=1", { host: oldHost, headers: rootSession(OTHER) });
-  assert.equal(old.status, 301);
-  assert.equal(old.headers.location, `https://${hostedHost}/games/a?x=1`);
+  assert.equal(old.status, 302);
+  assert.equal(old.headers.location, `${ROOT_ORIGIN}/hosted/games/a?x=1`);
   const oldPost = await call("/_nap/data/scores", {
     method: "POST",
     host: oldHost,
     headers: { ...rootSession(OTHER), "content-type": "application/json" },
     body: "{}",
   });
-  assert.equal(oldPost.status, 308);
-  assert.equal(oldPost.headers.location, `https://${hostedHost}/_nap/data/scores`);
+  assert.equal(oldPost.status, 307);
   for (const path of ["/", "/_nap/client.js", "/_nap/me", "/_nap/data/scores", "/_nap/access"]) {
     const res = await call(path, { host: oldHost, headers: rootSession(OTHER) });
-    assert.equal(res.status, 301, `${path} on the old host`);
+    assert.equal(res.status, 302, `${path} on the old host`);
   }
   assert.equal(
     await upgrade("/_nap/channel/lobby", { host: oldHost, headers: rootSession(OTHER) }),
-    301,
+    302,
     "no sockets on the old host",
   );
   const oldFramed = await call("/notes/?x=1", {
@@ -319,32 +391,28 @@ try {
     headers: rootSession(OTHER),
   });
   assert.equal(oldFramed.status, 302);
-  assert.equal(oldFramed.headers.location, `https://${ROOT}/framed/notes/?x=1`);
+  assert.equal(oldFramed.headers.location, `${ROOT_ORIGIN}/framed/notes/?x=1`);
   assert.equal(
     (await call("/", { host: `nobody.${ROOT}`, headers: rootSession(OTHER) })).status,
     404,
   );
-
-  // The root path of a nap on its own host goes to its content host.
-  const fromRoot = await call("/hosted/notes?x=1", { host: ROOT, headers: rootSession(OTHER) });
-  assert.equal(fromRoot.status, 302);
-  assert.equal(fromRoot.headers.location, `https://${hostedHost}/notes?x=1`);
-  // Its own-host files never run on the root, also not through the local /s/ stand-in.
+  // Its files never run on the root, also not through the local /s/ stand-in.
   assert.equal((await call("/s/hosted/", { host: ROOT, headers: rootSession(OTHER) })).status, 404);
 
   // A nap in the frame works as before.
-  const viewer = await call("/framed", {
+  const framedViewer = await call("/framed", {
     host: ROOT,
     headers: { ...rootSession(OTHER), "sec-fetch-dest": "document" },
   });
-  assert.equal(viewer.status, 200, viewer.text);
-  const frameSrc = viewer.text.match(/data-src="([^"]+)"/)?.[1];
-  assert.ok(frameSrc, "the viewer frames the nap");
+  assert.equal(framedViewer.status, 200, framedViewer.text);
+  const frameSrc = framedViewer.text.match(/data-src="([^"]+)"/)?.[1];
+  assert.ok(frameSrc?.startsWith("/_nap/frame/"), "the viewer frames the nap");
+  assert.doesNotMatch(framedViewer.text, /data-host-origin/);
   const frame = await call(`${frameSrc}`, { host: ROOT });
   assert.equal(frame.status, 200);
   assert.match(frame.text, /framed/);
 
-  // A rename keeps the old name working through both hosts.
+  // A rename: the old name redirects, and sessions on the old host end.
   const renamed = await call("/api/sites/hosted", {
     method: "PATCH",
     host: ROOT,
@@ -352,15 +420,16 @@ try {
     body: JSON.stringify({ title: "Hosted", slug: "hosted-two" }),
   });
   assert.equal(renamed.status, 200, renamed.text);
-  const oldName = await content("/x?y=1");
+  const left = await nap.sql("SELECT count(*) AS n FROM host_sessions WHERE site_slug = 'hosted'");
+  assert.equal(left.results[0].n, 0, "the old host's sessions ended");
+  const oldName = await call("/hosted/x?y=1", { host: ROOT, headers: rootSession(OTHER) });
   assert.equal(oldName.status, 302);
-  assert.equal(oldName.headers.location, `https://${ROOT}/hosted-two/x?y=1`);
+  assert.equal(oldName.headers.location, "/hosted-two/x?y=1");
   const oldNameOldHost = await call("/x?y=1", { host: oldHost, headers: rootSession(OTHER) });
   assert.equal(oldNameOldHost.status, 302);
-  assert.equal(oldNameOldHost.headers.location, `https://hosted-two.${CONTENT}/x?y=1`);
+  assert.equal(oldNameOldHost.headers.location, `${ROOT_ORIGIN}/hosted-two/x?y=1`);
 
   console.log("Content domain tests passed.");
 } finally {
-  keys.close();
   await nap?.stop();
 }

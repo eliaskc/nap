@@ -12,7 +12,7 @@ import {
 } from "~/lib/artifact-routes";
 import { handleArtifactPage, handleFrameRequest, isFramePath } from "~/lib/artifact-viewer";
 import { ensureProfile, getIdentity } from "~/lib/nap-server";
-import { serveToolbarScript, serveViewerScript } from "~/lib/nap-toolbar";
+import { serveViewerScript } from "~/lib/nap-toolbar";
 import { artifactPath, type NapPlace } from "~/lib/nap-urls";
 import { isReservedSlug } from "~/lib/uploads";
 import { handleSiteAccessRequest } from "~/lib/site-access";
@@ -31,8 +31,9 @@ import { handleSiteFetch } from "~/lib/site-fetch";
 import { handleSiteFilesRequest } from "~/lib/site-files";
 import { EXTENSIONS, GROUPS } from "~/lib/extension-registry";
 import { handleExtensionRequest } from "~/lib/extensions";
-import { isContentDomainHost, resolveHost, serveUploadedSite } from "~/lib/site-serving";
-import { redirectFromOldHost, verifyContentAccess } from "~/lib/content-domain";
+import { resolveHost, serveUploadedSite } from "~/lib/site-serving";
+import { redirectFromOldHost } from "~/lib/content-domain";
+import { gateContentHost, handleHostEnter } from "~/lib/host-sessions";
 import { serveShareWidget } from "~/lib/share-widget";
 import { meResponse, peopleResponse, welcomeRedirect } from "~/lib/welcome";
 import { failNoStore } from "~/server/http";
@@ -60,12 +61,13 @@ const siteData = (hostSlug: string, request: Request, path: string) => {
  * Routes a request by host and path. Everything else goes to the TanStack app.
  *
  * Hosts (resolveHost), with <content> the content domain (by default the root domain):
- * - <root>: the dashboard, naps in the frame, the agent API, frames, hooks. The only host with
- *   anything that is not one nap's.
- * - <name>.<content>: that one nap and its own /_nap/* endpoints, nothing else.
- * - With a separate content domain: <name>.<root> only redirects (redirectFromOldHost), the
- *   content apex and www redirect to the dashboard, and every request to the content domain must
- *   carry its Access application's JWT (verifyContentAccess).
+ * - <root>: the dashboard, every nap's page (<root>/<name>), the agent API, frames, hooks. The
+ *   only host with anything that is not one nap's.
+ * - <name>.<content>: that one nap and its own /_nap/* endpoints, nothing else, framed by its page
+ *   at <root>/<name>. Access lets these hosts through: the Worker checks its own session on every
+ *   request (gateContentHost), and /_nap/enter opens one (host-sessions.ts).
+ * - With a separate content domain: <name>.<root> only redirects (redirectFromOldHost), and the
+ *   content apex and www redirect to the dashboard.
  * - Deeper hosts: not found.
  */
 const routeRequest = Effect.fn("routeRequest")(function* (
@@ -76,21 +78,34 @@ const routeRequest = Effect.fn("routeRequest")(function* (
   const { rootDomain, contentDomain } = yield* Settings;
   const host = incoming.headers.get("host") ?? "";
   const target = resolveHost(host, rootDomain, contentDomain);
-  // Nothing on the content domain is served without its own Access session.
-  const request = isContentDomainHost(host, rootDomain, contentDomain)
-    ? yield* verifyContentAccess(incoming)
-    : incoming;
-  const url = new URL(request.url);
-  const isLocal = ["localhost", "127.0.0.1"].includes(url.hostname);
-  const place: NapPlace = { rootDomain, contentDomain, localOrigin: isLocal ? url.origin : null };
-  const dashboardOrigin = isLocal ? url.origin : `https://${rootDomain}`;
-  /** People without a name go to the welcome page first. */
-  const welcome = () => welcomeRedirect(request, dashboardOrigin, isLocal);
+  const incomingUrl = new URL(incoming.url);
+  const isLocal = ["localhost", "127.0.0.1"].includes(incomingUrl.hostname);
+  const place: NapPlace = {
+    rootDomain,
+    contentDomain,
+    localOrigin: isLocal ? incomingUrl.origin : null,
+  };
+  const dashboardOrigin = isLocal ? incomingUrl.origin : `https://${rootDomain}`;
 
   // Hosts that serve nothing at all: redirect or refuse before any route below.
   if (target.type === "unknown") return new Response("Not found", { status: 404 });
   if (target.type === "contentApex") return Response.redirect(`https://${rootDomain}/`, 302);
-  if (target.type === "moved") return yield* redirectFromOldHost(target.slug, request, place);
+  if (target.type === "moved") return yield* redirectFromOldHost(target.slug, incoming, place);
+
+  // A nap's host: nothing is served without the session there, which only Nap's page at
+  // <root>/<name> can open.
+  if (target.type === "site" && !isLocal) {
+    if (incomingUrl.pathname === "/_nap/enter") {
+      return yield* handleHostEnter(target.slug, incoming, dashboardOrigin);
+    }
+  }
+  const request =
+    target.type === "site" && !isLocal
+      ? yield* gateContentHost(incoming, target.slug, dashboardOrigin)
+      : incoming;
+  const url = new URL(request.url);
+  /** People without a name go to the welcome page first. */
+  const welcome = () => welcomeRedirect(request, dashboardOrigin, isLocal);
 
   if (url.pathname === "/_nap/client.js" && request.method === "GET") {
     return serveSiteDataClient();
@@ -106,9 +121,6 @@ const routeRequest = Effect.fn("routeRequest")(function* (
   }
   if (url.pathname === "/_nap/share.js" && request.method === "GET") {
     return serveShareWidget();
-  }
-  if (url.pathname === "/_nap/toolbar.js" && request.method === "GET") {
-    return serveToolbarScript();
   }
   if (url.pathname === "/_nap/viewer.js" && request.method === "GET") {
     return serveViewerScript();
@@ -241,9 +253,9 @@ const routeRequest = Effect.fn("routeRequest")(function* (
     }
   }
 
-  // <name>.<content> serves one nap on its own host. Each has its own origin, so they cannot read
-  // each other's data, except collections another nap's nap.json allows them
-  // (/_nap/data/@<name>/). Naps in the frame redirect to <root>/<name>.
+  // <name>.<content> serves one nap on its own host, in the frame of its page at <root>/<name>.
+  // Each has its own origin, so they cannot read each other's data, except collections another
+  // nap's nap.json allows them (/_nap/data/@<name>/). Naps in the frame redirect to <root>/<name>.
   if (target.type === "site") {
     const slug = target.slug;
     // Opening a nap counts as using Nap. It keeps the person's agent tokens active.
@@ -273,7 +285,7 @@ const routeRequest = Effect.fn("routeRequest")(function* (
     }
     // The old artifact viewer sent tabs here once. Keep those links working.
     if (url.pathname === "/_nap/session" && request.method === "GET") {
-      return Response.redirect(`https://${slug}.${contentDomain}/`, 302);
+      return Response.redirect(`${dashboardOrigin}${artifactPath(slug)}`, 302);
     }
     if (url.pathname.startsWith("/_nap/data/")) {
       return yield* siteData(slug, request, url.pathname.slice("/_nap/data/".length));
@@ -303,9 +315,8 @@ const routeRequest = Effect.fn("routeRequest")(function* (
         groups: GROUPS,
       });
     }
-    // On a separate content domain, nothing else below /_nap/ is Nap's, and a nap's own files
-    // never stand in for it there.
-    if (contentDomain !== rootDomain && url.pathname.startsWith("/_nap/")) {
+    // Nothing else below /_nap/ is Nap's, and a nap's own files never stand in for it.
+    if (url.pathname.startsWith("/_nap/")) {
       return new Response("Not found", { status: 404 });
     }
     const toWelcome = yield* welcome();
@@ -316,7 +327,8 @@ const routeRequest = Effect.fn("routeRequest")(function* (
         env.ASSETS.fetch(new Request(new URL("/favicon.ico", dashboardOrigin), request)),
       ),
       artifactUrl: (key) => `https://${rootDomain}${artifactPath(key)}`,
-      signOutUrl: "/cdn-cgi/access/logout",
+      signOutUrl: `https://${rootDomain}/cdn-cgi/access/logout`,
+      viewerOrigin: dashboardOrigin,
     });
   }
 

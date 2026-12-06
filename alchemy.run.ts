@@ -152,20 +152,17 @@ export const SlackHookAccess = Cloudflare.Access.Application(
   }),
 ).pipe(RemovalPolicy.retain());
 
-// The content domain, when it is separate: <content>/* and *.<content>/*, for the same people as
-// the human application, with its own audience tag. The Worker checks every request there for an
-// Access JWT with this audience (src/lib/content-domain.ts), so a session on the root never
-// counts on the content domain or the other way round. Nothing on the content domain skips Access:
-// the agent API, frames, and the Slack hook are on the root only.
+// The naps' hosts: <content>/* and *.<content>/* with a separate content domain, else *.<root>/*.
+// Nap's page at <root>/<name> shows each nap in a frame from its host, where Access's cookie would
+// be a third-party cookie and its login pages cannot be framed. So Access lets these hosts
+// through, and the Worker checks a session of its own on every request there, which only that
+// Access-protected page can open (src/lib/host-sessions.ts).
 export const ContentAccess = Cloudflare.Access.Application(
   "ContentAccess",
   Effect.gen(function* () {
-    const settings = productionSettings();
     return {
-      ...contentAccess(settings)!,
-      policies: settings.accessPolicies?.length
-        ? settings.accessPolicies.map((id, index) => ({ id, precedence: index + 1 }))
-        : [yield* People],
+      ...contentAccess(productionSettings())!,
+      policies: yield* bypassPolicies("nap-content"),
     };
   }),
 ).pipe(RemovalPolicy.retain());
@@ -243,13 +240,6 @@ export class NapWorker extends Cloudflare.Website.Vite<NapWorker>()(
     // secret. Optional; without them, nobody hears on Slack.
     const slackBotToken = yield* optional("NAP_SLACK_BOT_TOKEN");
     const slackSigningSecret = yield* optional("NAP_SLACK_SIGNING_SECRET");
-    // A separate content domain: its Access application's audience, which the Worker checks on
-    // every content request. Local stages may set the content domain, the issuer, and the audience
-    // from the environment: the content domain HTTP test runs its own stand-in for Access.
-    const contentAud =
-      production && SEPARATE_CONTENT_DOMAIN
-        ? (yield* ContentAccess).aud
-        : yield* local("NAP_CONTENT_ACCESS_AUD");
     return {
       name: production ? "nap" : `nap-${stage}`,
       main: "./src/worker.ts",
@@ -323,14 +313,14 @@ export class NapWorker extends Cloudflare.Website.Vite<NapWorker>()(
             ? "nap-sites"
             : (yield* local("NAP_SOURCES_NAMESPACE")) || `nap-sites-${namespaceSuffix(stage)}`,
         }),
-        NAP_ROOT_DOMAIN: ROOT_DOMAIN,
+        // Local stages may set both domains: the browser test of naps on their own host serves
+        // them on names that resolve to this machine.
+        NAP_ROOT_DOMAIN: production
+          ? ROOT_DOMAIN
+          : (yield* local("NAP_ROOT_DOMAIN")) || ROOT_DOMAIN,
         NAP_CONTENT_DOMAIN: production
           ? CONTENT_DOMAIN
           : (yield* local("NAP_CONTENT_DOMAIN")) || CONTENT_DOMAIN,
-        NAP_ACCESS_ISSUER: production
-          ? productionSettings().accessIssuer
-          : yield* local("NAP_ACCESS_ISSUER"),
-        NAP_CONTENT_ACCESS_AUD: contentAud,
         NAP_R2_ACCOUNT_ID: production
           ? productionSettings().accountId
           : yield* local("NAP_R2_ACCOUNT_ID"),
@@ -417,8 +407,8 @@ export default Alchemy.Stack(
           ? settings.accessPolicies.map((id, index) => ({ id, precedence: index + 1 }))
           : [yield* People],
       }).pipe(RemovalPolicy.retain());
-      // A separate content domain: its records, its own Access application, and (on the Worker)
-      // its routes. Its zone stays unmanaged, like the root's.
+      // A separate content domain: its records, and (on the Worker) its routes. Its zone stays
+      // unmanaged, like the root's.
       if (SEPARATE_CONTENT_DOMAIN) {
         const content = settings.content!;
         for (const record of content.dns) {
@@ -435,8 +425,8 @@ export default Alchemy.Stack(
             },
           ).pipe(RemovalPolicy.retain());
         }
-        yield* ContentAccess;
       }
+      yield* ContentAccess;
       yield* AgentApiAccess;
       yield* ArtifactFrameAccess;
       if (

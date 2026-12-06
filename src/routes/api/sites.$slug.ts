@@ -102,6 +102,8 @@ export const Route = createFileRoute("/api/sites/$slug")({
               sql("DELETE FROM versions WHERE site_slug = ?", slug),
               sql("DELETE FROM sites WHERE slug = ?", slug),
               sql("DELETE FROM nap_redirects WHERE site_slug = ?", slug),
+              sql("DELETE FROM host_entries WHERE site_slug = ?", slug),
+              sql("DELETE FROM host_sessions WHERE site_slug = ?", slug),
             ]);
             if (results[4].changes === 0) return yield* fail(404, "Nap not found");
             // Its files (nap.files) go with it; the version files stay, as they always have.

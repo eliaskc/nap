@@ -62,7 +62,7 @@ import {
   type UploadFile,
 } from "~/dashboard/upload";
 import type { Color, Shape } from "~/lib/looks";
-import { NAP_DOMAINS, napLabel } from "~/lib/nap-urls";
+import { napLabel } from "~/lib/nap-urls";
 import { isNapType, NAP_TYPES, type NapType } from "~/lib/nap-types";
 import { napConfig } from "~/nap.config";
 
@@ -76,9 +76,9 @@ export type Actions = {
   visitors: (site: Site) => void;
   transfer: (site: Site) => void;
   rename: (site: Site) => void;
-  /** Between Nap's frame (<root>/<name>) and its own host (<name>.<content>). Keeps the name. */
+  /** Between Nap's frame and its own host (its own origin). Keeps the name and <root>/<name>. */
   toggleKind: (site: Site) => void;
-  /** The Nap bar above a nap in the frame, on or off. */
+  /** The Nap bar above the nap, on or off. */
   toggleBar: (site: Site) => void;
   /** What kind of nap it is: a page or a dashboard. */
   setType: (site: Site, type: NapType) => void;
@@ -462,11 +462,6 @@ export function DashboardActions({
                     setRenameSlug(slugify(event.target.value));
                   }}
                 />
-                {renamingSite?.kind === "site" && (
-                  <span className="shrink-0 text-sm text-muted-foreground">
-                    .{NAP_DOMAINS.contentDomain}
-                  </span>
-                )}
                 <Button
                   variant={renameRandom ? "secondary" : "outline"}
                   type="button"
@@ -673,16 +668,13 @@ export function ItemMenu({
                   </ContextMenuRadioGroup>
                 </ContextMenuSubContent>
               </ContextMenuSub>
-              {site.kind === "artifact" && (
-                <ContextMenuItem onClick={() => actions.toggleBar(site)}>
-                  <PanelTopIcon data-icon="inline-start" />
-                  {site.toolbar ? "Hide the Nap bar" : "Show the Nap bar"}
-                </ContextMenuItem>
-              )}
+              <ContextMenuItem onClick={() => actions.toggleBar(site)}>
+                <PanelTopIcon data-icon="inline-start" />
+                {site.toolbar ? "Hide the Nap bar" : "Show the Nap bar"}
+              </ContextMenuItem>
               <ContextMenuItem onClick={() => actions.toggleKind(site)}>
                 <ArrowRightLeftIcon data-icon="inline-start" />
-                Move to{" "}
-                {napLabel({ slug: site.slug, kind: site.kind === "site" ? "artifact" : "site" })}
+                {site.kind === "site" ? "Move into Nap's frame" : "Move to its own host"}
               </ContextMenuItem>
             </ContextMenuGroup>
             <ContextMenuSeparator />

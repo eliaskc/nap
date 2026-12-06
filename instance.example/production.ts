@@ -5,9 +5,10 @@ const root = napConfig.rootDomain;
 
 /**
  * The production Cloudflare resources of this deployment: account, zone, DNS, and the Access
- * application that protects the dashboard and every nap. The domain is napConfig.rootDomain.
+ * application that protects the dashboard and every nap's page at <root>/<name>. The domain is napConfig.rootDomain.
  * With a separate content domain (napConfig.contentDomain), also its zone and records in
- * `content`; Nap adds its Worker routes and its own Access application, "nap-content".
+ * `content`; Nap adds its Worker routes and the Access application "nap-content", which lets the
+ * naps' hosts through.
  */
 export const production: ProductionSettings = {
   accountId: "0123456789abcdef0123456789abcdef",
@@ -38,15 +39,15 @@ export const production: ProductionSettings = {
   // },
   // Emails, and "@example.com" for everyone at a domain.
   people: ["you@example.com"],
-  // Its policy is the reusable "Nap people" policy in alchemy.run.ts, built from people.
+  // Its policy is the reusable "Nap people" policy in alchemy.run.ts, built from people. It
+  // covers the root only: naps' hosts (<name>.<root>) have an application of their own that lets
+  // requests through to the Worker, which checks its own sessions there. With a separate content
+  // domain, add `*.${root}/*` too, where old links to naps only redirect.
   humanAccess: {
     type: "self_hosted",
     name: "nap",
     domain: `${root}/*`,
-    destinations: [
-      { type: "public", uri: `${root}/*` },
-      { type: "public", uri: `*.${root}/*` },
-    ],
+    destinations: [{ type: "public", uri: `${root}/*` }],
     sessionDuration: "720h",
     appLauncherVisible: false,
     autoRedirectToIdentity: false,

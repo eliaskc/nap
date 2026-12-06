@@ -77,7 +77,6 @@ function ClaimPage() {
       const body = (await response.json()) as { draft: Draft; suggestedSite: SuggestedSite | null };
       // Reopening your own claim link goes straight to what it published.
       if (body.draft.claimedByMe && body.draft.siteSlug) {
-        // <root>/<name> sends naps on their own host there.
         window.location.replace(artifactPath(body.draft.siteSlug));
         return;
       }
@@ -104,8 +103,6 @@ function ClaimPage() {
   const updating = Boolean(replace && ownedSite);
   // Someone else's nap keeps its name and access. Only its owner changes those.
   const othersSite = updating && ownedSite && !ownedSite.isOwner ? ownedSite : null;
-  // An update keeps the serving mode of what it updates.
-  const kind: Kind = updating && ownedSite ? ownedSite.kind : (draft?.kind ?? "artifact");
   const takenByOther = suggestedSite && !suggestedSite.canUpdate ? suggestedSite.slug : null;
   // Without a name, a nap gets a random id (on its own host, one made from the title).
   const finalSlug = updating && ownedSite ? ownedSite.slug : slugify(slug);
@@ -282,22 +279,15 @@ function ClaimPage() {
                     <Field data-invalid={Boolean(error) || undefined}>
                       <FieldLabel htmlFor="claim-slug">URL</FieldLabel>
                       <div className="flex items-center gap-2">
-                        {kind === "artifact" && (
-                          <span className="shrink-0 text-sm text-muted-foreground">
-                            {hostSuffix()}/
-                          </span>
-                        )}
+                        <span className="shrink-0 text-sm text-muted-foreground">
+                          {hostSuffix()}/
+                        </span>
                         <Input
                           id="claim-slug"
                           value={slug}
                           placeholder="random"
                           onChange={(event) => setSlug(slugify(event.target.value))}
                         />
-                        {kind === "site" && (
-                          <span className="shrink-0 text-sm text-muted-foreground">
-                            .{NAP_DOMAINS.contentDomain}
-                          </span>
-                        )}
                       </div>
                       <FieldDescription>
                         {takenByOther

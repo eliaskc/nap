@@ -1,6 +1,6 @@
 # Naps: the frame, names, and their own host
 
-Every nap has a name: a random id, or one chosen with `--name` (lowercase letters, numbers, and hyphens, up to 32 characters; Nap's own paths such as `api` or `connect` are taken). The owner can rename it later; the old URL redirects. By default a nap runs in Nap's frame at `https://{{rootDomain}}/<name>`. A few run on their own host instead.
+Every nap has a name: a random id, or one chosen with `--name` (lowercase letters, numbers, and hyphens, up to 32 characters; Nap's own paths such as `api` or `connect` are taken). The owner can rename it later; the old URL redirects. Every nap is at `https://{{rootDomain}}/<name>`. By default it runs in Nap's sandboxed frame; a few run on their own host instead, which Nap shows at the same URL.
 
 ## In the frame (the default)
 
@@ -16,12 +16,16 @@ Every nap has a name: a random id, or one chosen with `--name` (lowercase letter
 
 ## On its own host
 
-- URL `https://<name>.{{contentDomain}}`: a real origin. Publish with `--own-host`, with or without `--name`; without one, Nap makes one from the title.
-- The name is the origin: after a rename, what the nap stored in browsers (localStorage, IndexedDB, cookies) stays behind at the old one.
-- Use it only when the nap needs what the frame cannot do: localStorage or IndexedDB that lasts, cookies, service workers, client-side routing with real paths, root-absolute URLs that scripts build, or pointer lock. This is for now: later every nap will run in a frame with its own origin.
+- URL `https://{{rootDomain}}/<name>`, like every nap. Publish with `--own-host`, with or without `--name`; without one, Nap makes one from the title. Nap's page there frames the nap's host, `https://<name>.{{contentDomain}}`: a real origin of its own, so `location.origin` is that host. Link to the nap with its `{{rootDomain}}` URL; opened directly, the host sends people there.
+- Use it only when the nap needs what the frame cannot do: localStorage or IndexedDB that lasts, cookies, service workers, client-side routing with real paths, root-absolute URLs that scripts build, or pointer lock.
+- Browsers keep a framed page's storage apart from the same host opened in a tab, and Safari clears localStorage and IndexedDB there when it quits (the Cache API and service workers stay). Keep what must last in collections (`data` topic) or files (`files` topic); use browser storage for caches and settings.
+- Service workers: Chrome sends their requests without the nap's session when it blocks third-party cookies, and they fail. Let requests the worker cannot answer from its cache go to the network without it (do not call `respondWith`), and keep the nap working without the worker.
+- The name is the host: after a rename, what the nap stored in browsers stays behind at the old one.
+- Navigation that leaves the nap: `target="_blank"` for a new tab, or `target="_top"` after a click to replace Nap's page.
 - Client-side routing (React Router, TanStack Router): put `{ "spa": true }` in `nap.json` at the root of the upload. Then a page path without a file, such as `/games/mini`, gets the root `index.html` and your router shows the page; missing files with an extension (`/assets/x.js`) stay 404. Use root-absolute asset paths (Vite's default `base: "/"`), so they also load on deep paths. Navigating inside the app keeps the page, so channels, voice calls, and live data stay connected.
+- SharedArrayBuffer (threads in WebAssembly) needs a cross-origin isolated page: put `{ "crossOriginIsolated": true }` in `nap.json`. Nap's page and your files then send the headers for it, in browsers that allow it in a frame (Chrome, Edge). Everything the nap loads must come from its own host. Check `crossOriginIsolated` before you start threads, and do not register a service worker to add the headers.
 - It has no Nap bar unless the owner turns it on. Add the Share button before `</body>`: `<script src="/_nap/share.js" defer></script>`. Only the owner sees it. `data-position="bottom-left"`, `"top-right"`, or `"top-left"` moves it (default bottom-right). In the frame it shows nothing, so it is safe to keep.
-- No comments.
+- Themes in the Nap bar work as in the frame. No comments.
 
 ## People
 
@@ -46,7 +50,7 @@ Everyone on Nap has a name they chose. Show people by that name instead of inven
 
 ## Both
 
-- Anyone who can view a nap can publish new versions and restore old ones. Only the owner changes who can view it, renames it, moves it between the frame and its own host, turns the bar on or off, changes its type, transfers, or deletes it. A move keeps the name, and the old URL redirects.
+- Anyone who can view a nap can publish new versions and restore old ones. Only the owner changes who can view it, renames it, moves it between the frame and its own host, turns the bar on or off, changes its type, transfers, or deletes it. A move keeps the name and the URL.
 - A nap with a build step keeps its source in a repo on Nap (`source` topic).
 - Links that leave Nap should open in a new tab (`target="_blank"`); many sites refuse to load in a frame.
 - If you bundle to one HTML file, add the `/_nap/` script tags after bundling. Bundlers fail on `/_nap/client.js` and `/_nap/share.js`, because those files only exist on Nap.

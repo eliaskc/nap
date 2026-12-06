@@ -242,7 +242,7 @@ test("a page's notification reaches everyone else who can see it, encrypted, and
       title: "Elias wants to play",
       subtitle: "Weave",
       body: "Join!",
-      url: "https://weave.nap.example.com/room/1",
+      url: "https://nap.example.com/weave/room/1",
       source: "site:weave",
     });
     const apns = pushes.sent.find((p) => p.url.includes("apple.com"));
@@ -250,7 +250,7 @@ test("a page's notification reaches everyone else who can see it, encrypted, and
     assert.match(apns.headers.authorization, /^bearer /);
     const payload = JSON.parse(apns.body);
     assert.equal(payload.aps.alert.title, "Elias wants to play");
-    assert.equal(payload.url, "https://weave.nap.example.com/room/1");
+    assert.equal(payload.url, "https://nap.example.com/weave/room/1");
   });
 });
 
@@ -417,7 +417,7 @@ test("Android phones get them through Firebase, as the service account, and unin
       body: "Join!",
     });
     assert.deepEqual(ann.body.message.data, {
-      url: "https://weave.nap.example.com/",
+      url: "https://nap.example.com/weave",
       source: "site:weave",
       title: "Elias wants to play",
       subtitle: "Weave",

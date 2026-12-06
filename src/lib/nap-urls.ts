@@ -5,10 +5,11 @@
  *   small bar unless the owner turned the bar off. The name shares the root domain's first path
  *   segment with Nap's own routes, which are reserved (RESERVED_SLUGS in uploads.ts) and always
  *   win.
- * - On its own host (kind "site"): <name>.<content>, where <content> is the deployment's content
- *   domain (napConfig.contentDomain, by default the root domain). Real origin, lasting storage,
- *   root-absolute paths work. An interim mode for the naps that need these, until frames get
- *   origins of their own.
+ * - On its own host (kind "site"): also at <root>/<name>, where Nap frames its host,
+ *   <name>.<content>. <content> is the deployment's content domain (napConfig.contentDomain, by
+ *   default the root domain). The host is the nap's own origin: lasting storage, service workers,
+ *   and root-absolute paths work. People never need its address; opened directly, it sends them
+ *   to <root>/<name>.
  *
  * Local development has one host: naps on their own host are at /s/<name>/, the rest at /<name>.
  * The functions here run on the server and in the browser.
@@ -35,12 +36,14 @@ export type NapPlace = {
 };
 
 export function napUrl(nap: { slug: string; kind: NapKind }, place: NapPlace) {
-  if (nap.kind === "artifact") {
-    const origin = place.localOrigin || `https://${place.rootDomain}`;
-    return `${origin}${artifactPath(nap.slug)}`;
-  }
-  if (place.localOrigin) return `${place.localOrigin}/s/${nap.slug}/`;
-  return `https://${nap.slug}.${contentDomainOf(place)}/`;
+  if (nap.kind === "site" && place.localOrigin) return `${place.localOrigin}/s/${nap.slug}/`;
+  const origin = place.localOrigin || `https://${place.rootDomain}`;
+  return `${origin}${artifactPath(nap.slug)}`;
+}
+
+/** The origin of a nap on its own host, which Nap's page at <root>/<name> frames. */
+export function napHostOrigin(slug: string, place: { rootDomain: string; contentDomain?: string }) {
+  return `https://${slug}.${contentDomainOf(place)}`;
 }
 
 /** The domain below which naps on their own host live. */
@@ -54,15 +57,13 @@ export const NAP_DOMAINS = {
   contentDomain: napConfig.contentDomain || napConfig.rootDomain,
 };
 
-/** The URL without the scheme, for labels: elo.<content>, <root>/x. */
+/** The URL without the scheme, for labels: <root>/<name>, for every nap. */
 export function napLabel(
   nap: { slug: string; kind: NapKind },
   place: string | { rootDomain: string; contentDomain?: string } = NAP_DOMAINS,
 ) {
   const domains = typeof place === "string" ? { rootDomain: place } : place;
-  return nap.kind === "artifact"
-    ? `${domains.rootDomain}${artifactPath(nap.slug)}`
-    : `${nap.slug}.${contentDomainOf(domains)}`;
+  return `${domains.rootDomain}${artifactPath(nap.slug)}`;
 }
 
 export function isLocalHostname(hostname: string) {

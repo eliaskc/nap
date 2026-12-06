@@ -17,13 +17,21 @@ const { parseManifest, serverFor } = await import("../src/lib/site-manifest.ts")
 
 test("nap.json: spa only when true, and only valid fetch hosts", () => {
   const none = { allow: {} };
-  assert.deepEqual(parseManifest(null), { fetch: [], spa: false, data: none, servers: [] });
-  assert.deepEqual(parseManifest({ spa: "yes" }), {
+  assert.deepEqual(parseManifest(null), {
     fetch: [],
     spa: false,
     data: none,
     servers: [],
+    crossOriginIsolated: false,
   });
+  assert.deepEqual(parseManifest({ spa: "yes", crossOriginIsolated: "yes" }), {
+    fetch: [],
+    spa: false,
+    data: none,
+    servers: [],
+    crossOriginIsolated: false,
+  });
+  assert.equal(parseManifest({ crossOriginIsolated: true }).crossOriginIsolated, true);
   assert.deepEqual(
     parseManifest({ spa: true, fetch: [" API.example.com ", "*.x.org", "bad", 3] }),
     {
@@ -31,6 +39,7 @@ test("nap.json: spa only when true, and only valid fetch hosts", () => {
       spa: true,
       data: none,
       servers: [],
+      crossOriginIsolated: false,
     },
   );
   assert.equal(

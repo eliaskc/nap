@@ -5,9 +5,9 @@ people. Everything published is a nap: you upload built files, and a nap
 can also keep its source in a Git repo on Nap, so agents can change it later.
 
 - **Dashboard:** `<root domain>`
-- **Naps:** `<root domain>/<name>`, in a sandboxed frame
-- **Naps on their own host (for now):** `<name>.<content domain>`, where the
-  content domain is the root domain unless the instance sets a separate one
+- **Naps:** `<root domain>/<name>`, in a sandboxed frame, or framed from a host
+  of their own, `<name>.<content domain>`, where the content domain is the
+  root domain unless the instance sets a separate one
 - **Local:** `/<name>` and `/s/<name>/`
 
 The app uses TanStack Start, React, Tailwind CSS v4, and shadcn/ui with Base
@@ -65,8 +65,8 @@ the secrets and a deploy workflow that deploys this code with them.
    `example.com`. To keep them away from it, add a second registrable domain
    as a zone (such as `exampleusercontent.com`), set it as `contentDomain` in
    `config.ts` and its zone as `content` in `production.ts`. Naps on their own
-   host then run at `<name>.<content domain>` behind an Access application of
-   their own, and old `<name>.<root domain>` links redirect there.
+   host then run at `<name>.<content domain>`, and old `<name>.<root domain>`
+   links redirect to `<root>/<name>`.
 
 2. **Zero Trust.** Create a team; its domain
    (`https://<team>.cloudflareaccess.com`) is your `accessIssuer`. Under
@@ -207,11 +207,15 @@ Zero Trust team. Alchemy keeps its state in the account's state store.
 
 With a separate content domain (`contentDomain`, and `content` in
 `production.ts`), Alchemy also manages two proxied records in its zone (the
-apex and `*.<content>`), Worker routes for both, and a second Access
-application, `nap-content`, for the same people with the same session length.
-Its cookie is HttpOnly and SameSite=Lax. Nothing on the content domain
-bypasses Access, and `*.<root>` stays behind the human application and routed
-to the Worker, which only redirects there. The zone itself is not managed.
+apex and `*.<content>`) and Worker routes for both. `*.<root>` stays behind
+the human application and routed to the Worker, which only redirects there.
+The zone itself is not managed.
+
+The naps' hosts (`*.<content>` and the apex, or `*.<root>` without a separate
+content domain) have an Access application of their own, `nap-content`, that
+lets every request through: people see these naps in a frame on the root,
+where Access's cookie and login pages do not work. The Worker checks a session
+of its own there instead (Hosts, below).
 
 ```sh
 pnpm infra:inventory # Read-only inspection; private snapshots in backups/
@@ -247,17 +251,20 @@ the owner chose, in one namespace. `kind` says how it is served:
   to its owner and the people it invites; one shared with everyone shows to
   others once they have opened it. Old `<root>/artifact/<id>` links redirect
   there permanently.
-- **On its own host** (`kind = 'site'`) at `<name>.<content>`: a real
-  origin, so these naps cannot read each other's data unless one allows it
-  (below), and they get lasting browser storage, service workers, and
-  root-absolute URLs. This is an interim mode for the naps that need these.
-  `<content>` is the content domain, the root domain unless the instance has
-  a separate one (`contentDomain`). On the root's registrable domain these
-  naps can set cookies for the whole site, the dashboard's and Access's
-  included; a separate content domain keeps them on a site of their own. The
-  name is the origin, so a rename leaves browser storage behind, and a new nap
-  that takes a deleted nap's name gets an origin where browsers may still
-  hold the old nap's storage.
+- **On its own host** (`kind = 'site'`), also at `<root>/<name>`: Nap's page
+  frames `<name>.<content>` without a sandbox, so the nap runs on a real
+  origin of its own. These naps cannot read each other's data unless one
+  allows it (below), and they get lasting browser storage, service workers,
+  pointer lock, and root-absolute URLs. `<content>` is the content domain,
+  the root domain unless the instance has a separate one (`contentDomain`).
+  On the root's registrable domain these naps can set cookies for the whole
+  site, the dashboard's and Access's included; a separate content domain
+  keeps them on a site of their own. The name is the origin, so a rename
+  leaves browser storage behind, and a new nap that takes a deleted nap's name
+  gets an origin where browsers may still hold the old nap's storage. In the
+  frame, browsers keep that storage for the host below the root only (storage
+  partitioning), and Safari clears its localStorage and IndexedDB when it
+  quits.
 
 A nap also has a `type`: `page` (the default) or `dashboard`. The type
 changes how Nap shows and counts a nap and which instructions agents read;
@@ -283,8 +290,8 @@ before it moves into the frame.
 
 The owner can rename a nap (a chosen name, or back to a random id) and move
 it between the frame and its own host. A move keeps the name and only changes
-`kind`: `<root>/<name>` sends a nap on its own host there, and `<name>.<content>`
-sends a nap in the frame to `<root>/<name>`. A rename moves the R2 files and
+`kind`: `<root>/<name>` frames one host or the other, and `<name>.<content>`
+sends tabs to `<root>/<name>`. A rename moves the R2 files and
 rows to the new key (`src/lib/rekey.ts`), and the old name stays in
 `nap_redirects`. It only redirects, from both `<name>.<content>` and
 `<root>/<name>`, and is never shown. A live nap with that name always wins
@@ -297,28 +304,49 @@ Anyone who can view a nap can also publish new versions of it and restore
 old ones (`canViewSite` in `src/lib/site-access.ts`). Versions are immutable,
 so a bad upload is one restore away. Only the owner changes who can view it,
 its settings, its URL, or its owner, or deletes it. A transfer goes only to
-someone who has used Nap, and the previous owner stays invited. Naps on
-their own host can show the Nap bar too (`src/lib/nap-toolbar.ts`). It serves
-the nap in a frame on the same host, so there is only one Access cookie.
+someone who has used Nap, and the previous owner stays invited.
 
 ### Hosts
 
 `src/worker.ts` dispatches by host first (`resolveHost`):
 
-| Host                                      | Serves                                                                                      |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `<root>`                                  | the dashboard, naps in the frame, the agent API, frames, hooks                              |
-| `<name>.<content>`                        | that one nap and its own `/_nap/*` endpoints; naps in the frame redirect to `<root>/<name>` |
-| `<name>.<root>` (separate content domain) | only redirects: to `<name>.<content>` or `<root>/<name>`                                    |
-| `<content>`, `www.<content>`              | a redirect to the dashboard                                                                 |
-| `artifacts.<root>`                        | old artifact links, redirected                                                              |
-| anything deeper                           | not found                                                                                   |
+| Host                                      | Serves                                                                                     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `<root>`                                  | the dashboard, naps in the frame, the agent API, frames, hooks                             |
+| `<name>.<content>`                        | that one nap and its own `/_nap/*` endpoints, to its own pages; tabs go to `<root>/<name>` |
+| `<name>.<root>` (separate content domain) | only redirects, to `<root>/<name>`                                                         |
+| `<content>`, `www.<content>`              | a redirect to the dashboard                                                                |
+| `artifacts.<root>`                        | old artifact links, redirected                                                             |
+| anything deeper                           | not found                                                                                  |
 
-On a separate content domain, every request must carry an Access JWT for the
-content application's audience; the Worker checks its signature against the
-team's keys (`src/lib/content-domain.ts`) before anything else. On the root,
-the Worker trusts the email header Access sets and does not check the JWT
-itself, so the root relies on every non-bypassed path being behind Access.
+On the root, the Worker trusts the email header Access sets and does not check
+the JWT itself, so the root relies on every non-bypassed path being behind
+Access. On a nap's host, Access lets everything through and the Worker checks
+its own session before anything else (`src/lib/host-sessions.ts`):
+
+1. Nap's page at `<root>/<name>` (behind Access) holds a one-time entry token
+   for the person, valid for two minutes.
+2. It POSTs the token to `<name>.<content>/_nap/enter` with CORS. Only the
+   root's origin may; the token is for that nap only.
+3. The host sets `__Host-nap-session`: Secure, HttpOnly, SameSite=None, and
+   Partitioned (CHIPS), so browsers keep it in a frame on another site, for
+   this host below the root only. Chrome sends no partitioned cookies with a
+   service worker's requests, so the same session also goes in an
+   unpartitioned `__Host-nap-worker`, which Chrome sends while it allows
+   third-party cookies and Safari never keeps. Sessions last 12 hours, and
+   the page renews them while it is open.
+4. The page loads the frame. Browsers that keep no cookies in it (Safari
+   before 26.2) get the nap in the tab instead: a top-level form POST to
+   `/_nap/enter`, then the nap's page.
+
+On the host, Access's and the local dev identity headers are dropped, and
+every request needs the session. Other pages in the same partition (other
+naps, naps in Nap's frame) carry the cookie too, so only the nap's own pages
+may use the host: anything but a page load must be same-origin
+(`Sec-Fetch-Site`, `Origin`), WebSockets must come from the host's origin,
+other pages may not open its `/_nap/*` routes, and every file has
+`frame-ancestors 'self' <root>`. A tab that opens the host goes to
+`<root>/<name>`.
 
 ### Collections
 
@@ -348,8 +376,8 @@ it is served as immutable. A rename copies them with the versions; deleting the 
 
 A nap can let the pages of another nap on its own host use some of its collections, in the
 `nap.json` of its live version (`"data": { "allow": { "<other nap>": ["<collection>"] } }`).
-Those pages call `/_nap/data/@<nap>/<collection>` on their own host, so Access works as for their
-own data; Nap checks that the person can view the nap that owns the data and that its live
+Those pages call `/_nap/data/@<nap>/<collection>` on their own host, so the session works as for
+their own data; Nap checks that the person can view the nap that owns the data and that its live
 manifest allows the calling nap and collection. There is no live socket for another nap's
 collections.
 
@@ -421,8 +449,10 @@ nap's own origin.
 
 The same `nap.json` (`src/lib/site-manifest.ts`, cached per immutable version) can mark a nap
 on its own host as a single-page app: with `"spa": true`, a page path that has no file gets the
-root `index.html`, so client-side routers work on reloads and deep links.
-Naps in the frame cannot use it.
+root `index.html`, so client-side routers work on reloads and deep links, and with
+`"crossOriginIsolated": true`, Nap's page (COOP and COEP, and `cross-origin-isolated` delegated
+to the frame) and the nap's files (COEP, COOP, and CORP) make the framed nap cross-origin
+isolated, for SharedArrayBuffer. Naps in the frame cannot use either.
 
 ### Notifications
 
@@ -545,8 +575,8 @@ versions while the quote is still there. The API is
 `/<slug>/_nap/comments`; the bar polls it every 30 seconds.
 
 Naps in the frame should use relative URLs. Those that need root paths,
-client-side routing with real paths, or lasting browser storage go on their
-own host for now.
+client-side routing with real paths, lasting browser storage, or pointer lock
+go on their own host.
 
 ## Agent publishing
 

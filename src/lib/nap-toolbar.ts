@@ -2,20 +2,19 @@ import { iconUrl } from "~/lib/icons";
 import { SHARE_WIDGET_VERSION } from "~/lib/share-widget";
 
 /**
- * The Nap bar: the title, the owner, and Share, with the page in an iframe below it. The bar
+ * Nap's page at <root>/<name>: the Nap bar (title, owner, Share, ...) with the nap in an iframe
+ * below it, or only the frame, filling the window, when the owner turned the bar off. The bar
  * pushes the content down, so `100vh` and fixed elements work inside the frame.
  *
- * Sites with the toolbar on: a top-level visit to <slug>.<root> gets this page, and the iframe
- * loads the same URL from the same host. The Worker tells the two requests apart with
- * `Sec-Fetch-Dest`: `document` gets this page, `iframe` (and everything else) gets the files. One
- * host means one Access cookie, and the toolbar script can read the frame's address.
+ * - A nap in Nap's frame: the iframe is sandboxed, with an opaque origin, and loads the files from
+ *   <root>/_nap/frame/<token>/ (artifact-viewer.ts).
+ * - A nap on its own host (`artifact.host`): the iframe loads <name>.<content>, the nap's own
+ *   origin. The viewer script first opens a session there with the page's entry token
+ *   (host-sessions.ts).
  *
- * Naps in Nap's frame (`artifact` set): this page is <root>/<name>. The iframe is sandboxed,
- * with an opaque origin, and loads the files from <root>/_nap/frame/<token>/. The frame tells this
- * page its address with postMessage (see artifact-viewer.ts). With the bar off (`artifact.bar`
- * false), the page is only the frame, filling the window: no bar, no comments, no Share. The
- * viewer script still runs, so the address bar follows the frame and the frame token renews. The
- * owner changes settings in the dashboard.
+ * Either way the frame tells this page its address with postMessage (frame-script.ts), and the
+ * viewer script keeps the address bar, the tab title and icon, and the frame's credential
+ * current. The owner changes settings in the dashboard.
  */
 export function toolbarPage(options: {
   title: string;
@@ -26,38 +25,54 @@ export function toolbarPage(options: {
   accessPath: string;
   dashboardUrl: string;
   /**
-   * The viewer of a nap in Nap's frame: the sandbox flags, the page URL that frame paths map to,
-   * comments, and whether the bar shows.
+   * The sandbox flags, the page URL that frame paths map to, comments and history (naps in the
+   * frame only), whether the bar shows, and for a nap on its own host its origin and session.
    */
-  artifact?: {
+  artifact: {
     sandbox: string;
     base: string;
-    commentsPath: string;
-    versionsPath: string;
+    commentsPath?: string;
+    versionsPath?: string;
     bar: boolean;
     /** The theme the person chose (the nap-theme cookie), for pages that have it. */
     theme?: string;
+    host?: {
+      /** https://<name>.<content> */
+      origin: string;
+      /** A one-time token for <origin>/_nap/enter. */
+      entry: string;
+      /** Where this page gets the next one: POST <root>/<name>/_nap/host. */
+      renewPath: string;
+      /** nap.json's crossOriginIsolated: this page is isolated, and lets the frame be. */
+      isolated?: boolean;
+    };
   };
 }) {
   const { title, owner, artifact } = options;
-  const bar = !artifact || artifact.bar;
-  const frame = artifact
-    ? `<iframe data-nap-content data-src="${attr(options.frameSrc)}" data-base="${attr(artifact.base)}"${
-        artifact.theme ? ` name="nap-theme:${attr(artifact.theme)}"` : ""
-      }
+  const { bar, host } = artifact;
+  // A nap on its own host gets permissions for its own origin only (the allowlist defaults to
+  // the frame's src). Naps in the frame have an opaque origin, so they need "*".
+  const allow = host
+    ? `clipboard-read; clipboard-write; fullscreen; autoplay; camera; microphone; geolocation; web-share; gamepad; screen-wake-lock${
+        host.isolated ? "; cross-origin-isolated" : ""
+      }`
+    : "clipboard-read *; clipboard-write *; fullscreen *; autoplay *; camera *; microphone *; geolocation *; web-share *";
+  const frame = `<iframe data-nap-content data-src="${attr(options.frameSrc)}" data-base="${attr(artifact.base)}"${
+    host
+      ? ` data-host-origin="${attr(host.origin)}" data-entry="${attr(host.entry)}" data-renew="${attr(host.renewPath)}"`
+      : ""
+  }${artifact.theme ? ` name="nap-theme:${attr(artifact.theme)}"` : ""}
       sandbox="${attr(artifact.sandbox)}" title="${attr(title)}"
-      allow="clipboard-read *; clipboard-write *; fullscreen *; autoplay *; camera *; microphone *; geolocation *; web-share *"
+      allow="${allow}"
       allowfullscreen></iframe>
     <script src="/_nap/viewer.js?v=${VIEWER_SCRIPT_VERSION}" defer></script>${
-      bar
+      bar && artifact.commentsPath
         ? `
-    <script type="module" src="/_nap/comments.js" data-nap-comments="${attr(artifact.commentsPath)}" data-nap-versions="${attr(artifact.versionsPath)}"></script>`
+    <script type="module" src="/_nap/comments.js" data-nap-comments="${attr(artifact.commentsPath)}"${
+      artifact.versionsPath ? ` data-nap-versions="${attr(artifact.versionsPath)}"` : ""
+    }></script>`
         : ""
-    }`
-    : `<iframe data-nap-content src="${attr(options.frameSrc)}" title="${attr(title)}"
-      allow="clipboard-read; clipboard-write; fullscreen; autoplay; camera; microphone; geolocation; web-share"
-      allowfullscreen></iframe>
-    <script src="/_nap/toolbar.js?v=${TOOLBAR_SCRIPT_VERSION}" defer></script>`;
+    }`;
   const header = `
     <header>
       <a class="home" href="${attr(options.dashboardUrl)}" title="Nap" aria-label="Go to Nap">
@@ -82,17 +97,10 @@ export function toolbarPage(options: {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${text(title)}</title>${
-      // Artifacts get Nap's icon. Sites get their /favicon.ico (Nap's when they have none), and
-      // the toolbar script copies the icon links of the framed page.
-      // The viewer swaps the icon links for the artifact's own, if it names one.
-      artifact
-        ? `
+<title>${text(title)}</title>
 <link rel="icon" type="image/svg+xml" href="${attr(iconUrl("favicon.svg"))}" data-nap-icon>
 <link rel="icon" type="image/png" sizes="32x32" href="${attr(iconUrl("favicon-32x32.png"))}" data-nap-icon>
-<link rel="apple-touch-icon" href="${attr(iconUrl("apple-touch-icon.png"))}">`
-        : ""
-    }
+<link rel="apple-touch-icon" href="${attr(iconUrl("apple-touch-icon.png"))}">
 <style>
   :root { color-scheme: light dark; --nap-bg: #fff; --nap-fg: #18181b; --nap-muted: #71717a; --nap-line: #e4e4e7; --nap-hover: #f4f4f5; }
   @media (prefers-color-scheme: dark) { :root { --nap-bg: #18181b; --nap-fg: #fafafa; --nap-muted: #a1a1aa; --nap-line: #3f3f46; --nap-hover: #27272a; } }
@@ -127,132 +135,52 @@ export function toolbarPage(options: {
         vary: "sec-fetch-dest",
         "x-content-type-options": "nosniff",
         "referrer-policy": "strict-origin-when-cross-origin",
+        // A framed document is cross-origin isolated only in an isolated page. All this page
+        // loads is its own.
+        ...(host?.isolated
+          ? {
+              "cross-origin-opener-policy": "same-origin",
+              "cross-origin-embedder-policy": "require-corp",
+            }
+          : {}),
         "content-security-policy": [
           "default-src 'none'",
           "style-src 'unsafe-inline'",
-          artifact ? "img-src 'self' data:" : "img-src 'self' data: https:",
+          "img-src 'self' data:",
           "script-src 'self'",
-          "connect-src 'self'",
-          "frame-src 'self'",
+          host ? `connect-src 'self' ${host.origin}` : "connect-src 'self'",
+          host ? `frame-src 'self' ${host.origin}` : "frame-src 'self'",
           "frame-ancestors 'none'",
           "base-uri 'none'",
-          "form-action 'none'",
+          // A nap on its own host may open in the tab: a form POST to its /_nap/enter.
+          host ? `form-action ${host.origin}` : "form-action 'none'",
         ].join("; "),
       },
     },
   );
 }
 
-// Keeps the address bar and the tab title in step with the framed page, so links and reloads
-// keep the current path. Keep this source free of backticks and "${".
-const TOOLBAR_SOURCE = String.raw`(() => {
-  const frame = document.querySelector("iframe[data-nap-content]");
-  if (!frame) return;
-  const baseTitle = document.title;
-  let first = true;
-
-  function sync() {
-    try {
-      const inner = frame.contentWindow.location;
-      const next = inner.pathname + inner.search + inner.hash;
-      if (inner.origin === location.origin && next !== location.pathname + location.search + location.hash) {
-        history.replaceState(null, "", next);
-      }
-      const title = frame.contentDocument && frame.contentDocument.title;
-      document.title = title || baseTitle;
-      syncIcons();
-    } catch (error) {
-      // The frame left this origin. Keep the last address.
-    }
-  }
-
-  // The tab shows the framed page's icon links. Without any it falls back to /favicon.ico.
-  let lastIcons = "";
-  function syncIcons() {
-    const doc = frame.contentDocument;
-    if (!doc) return;
-    const icons = Array.from(doc.querySelectorAll('link[rel~="icon"]'));
-    const key = icons.map((link) => link.href + " " + link.type + " " + link.sizes).join("|");
-    if (key === lastIcons) return;
-    lastIcons = key;
-    document.querySelectorAll("link[data-nap-icon]").forEach((link) => link.remove());
-    icons.forEach((icon) => {
-      const link = document.createElement("link");
-      link.rel = "icon";
-      link.href = icon.href;
-      if (icon.type) link.type = icon.type;
-      if (icon.getAttribute("sizes")) link.setAttribute("sizes", icon.getAttribute("sizes"));
-      link.setAttribute("data-nap-icon", "");
-      document.head.appendChild(link);
-    });
-  }
-
-  function watch() {
-    try {
-      const win = frame.contentWindow;
-      ["pushState", "replaceState"].forEach((name) => {
-        const original = win.history[name];
-        win.history[name] = function () {
-          const result = original.apply(this, arguments);
-          sync();
-          return result;
-        };
-      });
-      win.addEventListener("popstate", sync);
-      win.addEventListener("hashchange", sync);
-      const head = frame.contentDocument && frame.contentDocument.querySelector("title");
-      if (head) new MutationObserver(sync).observe(head, { childList: true, characterData: true, subtree: true });
-    } catch (error) {
-      // Other origin.
-    }
-  }
-
-  frame.addEventListener("load", () => {
-    // The server never sees the hash. Give it to the page on the first load.
-    if (first && location.hash) {
-      try {
-        if (!frame.contentWindow.location.hash) frame.contentWindow.location.hash = location.hash;
-      } catch (error) {
-        // Other origin.
-      }
-    }
-    first = false;
-    watch();
-    sync();
-  });
-})();`;
-
-export const TOOLBAR_SCRIPT_VERSION = (() => {
-  let hash = 5381;
-  for (let index = 0; index < TOOLBAR_SOURCE.length; index++) {
-    hash = ((hash << 5) + hash + TOOLBAR_SOURCE.charCodeAt(index)) >>> 0;
-  }
-  return hash.toString(36);
-})();
-
-export function serveToolbarScript() {
-  return new Response(TOOLBAR_SOURCE, {
-    headers: {
-      "content-type": "text/javascript; charset=utf-8",
-      "cache-control": "public, max-age=300",
-      "x-content-type-options": "nosniff",
-    },
-  });
-}
-
-// The artifact viewer. It starts the sandboxed frame (with the hash, which the server never
-// sees) and keeps the address bar and the tab title in step with the frame's messages. The frame
-// has an opaque origin, so this page cannot read its location.
+// The viewer. It starts the frame (with the hash, which the server never sees) and keeps the
+// address bar and the tab title in step with the frame's messages. The frame has another origin
+// (opaque, or the nap's own host), so this page cannot read its location.
 //
-// It also keeps the frame token alive while the page is open, so a dashboard on a TV keeps its
-// data. Renewing goes through this page, which Access protects, so someone Access no longer lets
-// in loses the frame when the token runs out. A token that already ran out (a laptop that slept)
-// reloads the page for a new one. Keep this source free of backticks and "${".
+// It also keeps the frame's credential alive while the page is open, so a dashboard on a TV keeps
+// its data: the frame token of a nap in the frame, or the session on a nap's own host. Renewing
+// goes through this page, which Access protects, so someone Access no longer lets in loses the
+// frame when it runs out. A token that already ran out (a laptop that slept) reloads the page.
+//
+// A nap on its own host: before the frame loads, the page opens a session on the host with its
+// entry token (host-sessions.ts). If the frame still has none (the browser keeps no cookies for
+// frames from other sites), it tries once more, then opens the nap in the tab instead, with a
+// form POST that gives the host a first-party cookie. Keep this source free of backticks and "${".
 const VIEWER_SOURCE = String.raw`(() => {
   const frame = document.querySelector("iframe[data-nap-content]");
   if (!frame) return;
   const base = frame.dataset.base;
   const baseTitle = document.title;
+  const hostOrigin = frame.dataset.hostOrigin || "";
+  // Messages to the frame: to the nap's origin, or to any for an opaque one, which has no name.
+  const frameTarget = hostOrigin || "*";
 
   // Themes. A page that can switch theme says which it has (see frameScript). The person's
   // choice is a cookie, for every nap with a theme of that name: Nap puts it in the frame's
@@ -274,8 +202,7 @@ const VIEWER_SOURCE = String.raw`(() => {
     select.value = current;
     select.addEventListener("change", () => {
       document.cookie = "nap-theme=" + select.value + "; path=/; max-age=31536000; samesite=lax";
-      // The frame's origin is opaque, so there is no origin to name.
-      frame.contentWindow.postMessage({ type: "nap:theme", theme: select.value }, "*");
+      frame.contentWindow.postMessage({ type: "nap:theme", theme: select.value }, frameTarget);
     });
     slot.appendChild(select);
   }
@@ -297,7 +224,7 @@ const VIEWER_SOURCE = String.raw`(() => {
       button.addEventListener("click", () => {
         if (!main.requestFullscreen) return;
         main.requestFullscreen().then(() => {
-          frame.contentWindow.postMessage({ type: "nap:slides:present", on: true }, "*");
+          frame.contentWindow.postMessage({ type: "nap:slides:present", on: true }, frameTarget);
           frame.focus();
         }, () => {});
       });
@@ -307,17 +234,20 @@ const VIEWER_SOURCE = String.raw`(() => {
   }
   document.addEventListener("fullscreenchange", () => {
     if (!document.fullscreenElement && slidesCount) {
-      frame.contentWindow.postMessage({ type: "nap:slides:present", on: false }, "*");
+      frame.contentWindow.postMessage({ type: "nap:slides:present", on: false }, frameTarget);
     }
   });
-
-  frame.src = frame.dataset.src + location.hash;
 
   const token = (frame.dataset.src.match(/^\/_nap\/frame\/([A-Za-z0-9_-]+)\//) || [])[1];
   let lastRenew = Date.now();
   async function renew() {
-    if (!token || Date.now() - lastRenew < 30 * 60 * 1000) return;
+    if (Date.now() - lastRenew < 30 * 60 * 1000) return;
     lastRenew = Date.now();
+    if (hostOrigin) {
+      await renewHost();
+      return;
+    }
+    if (!token) return;
     try {
       const response = await fetch(base + "/_nap/frame", {
         method: "POST",
@@ -329,6 +259,108 @@ const VIEWER_SOURCE = String.raw`(() => {
       // Offline, or Access wants a new login. The next try or a reload sorts it out.
     }
   }
+
+  // A nap on its own host. The session there comes from an entry token, which only this page
+  // gets: the first is in the page, later ones from <root>/<name>/_nap/host.
+  async function enter(entry) {
+    try {
+      // A form body: a simple request, with no preflight.
+      const response = await fetch(hostOrigin + "/_nap/enter", {
+        method: "POST",
+        credentials: "include",
+        body: new URLSearchParams({ token: entry }),
+      });
+      return response.ok;
+    } catch (error) {
+      return false;
+    }
+  }
+  async function newEntry() {
+    try {
+      const response = await fetch(frame.dataset.renew, { method: "POST" });
+      if (response.status === 404) {
+        // No longer allowed to view it, or it is gone: the page says which.
+        location.reload();
+        return null;
+      }
+      if (!response.ok) return null;
+      const body = await response.json();
+      return typeof body.token === "string" ? body.token : null;
+    } catch (error) {
+      // Offline, or Access wants a new login. The next try or a reload sorts it out.
+      return null;
+    }
+  }
+  async function renewHost() {
+    const entry = await newEntry();
+    return entry ? enter(entry) : false;
+  }
+
+  // The path in the frame, as the frame last said, for loading it again.
+  let framePath = frame.dataset.src.slice(hostOrigin.length);
+  const TAB = "nap-host-tab";
+  function inTab() {
+    try {
+      const tried = JSON.parse(sessionStorage.getItem(TAB) || "[]").filter((at) => Date.now() - at < 60 * 1000);
+      if (tried.length >= 2) {
+        // The tab did not get a session either: cookies are off. Say so instead of going round.
+        frame.removeAttribute("src");
+        frame.srcdoc = "<p style='font:14px system-ui;padding:24px'>This nap needs cookies. Allow them for this site and reload.</p>";
+        return;
+      }
+      tried.push(Date.now());
+      sessionStorage.setItem(TAB, JSON.stringify(tried));
+      localStorage.setItem(TAB, String(Date.now()));
+    } catch (error) {
+      // No storage: go anyway.
+    }
+    newEntry().then((entry) => {
+      if (!entry) return;
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = hostOrigin + "/_nap/enter";
+      for (const [name, value] of [["token", entry], ["to", framePath]]) {
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = name;
+        input.value = value;
+        form.appendChild(input);
+      }
+      document.body.appendChild(form);
+      form.submit();
+    });
+  }
+  // The frame has no session: it ran out (a laptop that slept), or the browser keeps no cookies
+  // for frames from other sites. Try twice, then open the nap in the tab.
+  let signIns = [];
+  function needsSession() {
+    signIns = signIns.filter((at) => Date.now() - at < 2 * 60 * 1000);
+    signIns.push(Date.now());
+    if (signIns.length > 2) return inTab();
+    renewHost().then(() => {
+      frame.src = hostOrigin + framePath;
+    });
+  }
+
+  if (hostOrigin) {
+    // This browser opened a nap in the tab lately (no cookies in frames): do it again at once.
+    let lately = false;
+    try {
+      lately = Date.now() - Number(localStorage.getItem(TAB) || 0) < 24 * 60 * 60 * 1000;
+    } catch (error) {
+      // No storage.
+    }
+    if (lately) {
+      framePath = framePath + location.hash;
+      inTab();
+    } else {
+      enter(frame.dataset.entry).then(() => {
+        frame.src = frame.dataset.src + location.hash;
+      });
+    }
+  } else {
+    frame.src = frame.dataset.src + location.hash;
+  }
   setInterval(renew, 5 * 60 * 1000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") renew();
@@ -336,7 +368,12 @@ const VIEWER_SOURCE = String.raw`(() => {
 
   window.addEventListener("message", (event) => {
     if (event.source !== frame.contentWindow) return;
+    if (hostOrigin && event.origin !== hostOrigin) return;
     const data = event.data;
+    if (hostOrigin && data && data.type === "nap:host:signin") {
+      needsSession();
+      return;
+    }
     if (data && data.type === "nap:themes" && Array.isArray(data.themes)) {
       const themes = data.themes
         .filter((theme) => theme && /^[a-z][a-z0-9-]{0,31}$/.test(theme.id) && typeof theme.label === "string")
@@ -351,6 +388,7 @@ const VIEWER_SOURCE = String.raw`(() => {
     }
     if (!data || data.type !== "nap:location" || typeof data.path !== "string") return;
     if (data.path.charAt(0) !== "/" || data.path.charAt(1) === "/") return;
+    if (hostOrigin) framePath = data.path;
     // "/" and "/?q" belong to the artifact page itself: /<slug> and /<slug>?q.
     const rest = /^\/([?#]|$)/.test(data.path) ? data.path.slice(1) : data.path;
     const next = base + rest;

@@ -28,9 +28,21 @@ export type SiteManifest = {
    * those channels on Nap (see site-channel.ts). The first matching pattern wins.
    */
   servers: Array<{ channels: string; path: string }>;
+  /**
+   * "crossOriginIsolated": true, for a nap on its own host whose pages need cross-origin
+   * isolation (SharedArrayBuffer, threads in WebAssembly). Nap's page and the nap's files then
+   * send the headers that make the framed nap cross-origin isolated, where browsers allow it.
+   */
+  crossOriginIsolated: boolean;
 };
 
-const EMPTY: SiteManifest = { fetch: [], spa: false, data: { allow: {} }, servers: [] };
+const EMPTY: SiteManifest = {
+  fetch: [],
+  spa: false,
+  data: { allow: {} },
+  servers: [],
+  crossOriginIsolated: false,
+};
 
 /** Manifests per site version. Versions are immutable, so an entry never goes stale. */
 const byVersion = new Map<string, SiteManifest>();
@@ -53,7 +65,13 @@ export const siteManifest = Effect.fnUntraced(function* (slug: string, version: 
 
 export function parseManifest(value: unknown): SiteManifest {
   if (!value || typeof value !== "object") return EMPTY;
-  const raw = value as { fetch?: unknown; spa?: unknown; data?: unknown; servers?: unknown };
+  const raw = value as {
+    fetch?: unknown;
+    spa?: unknown;
+    data?: unknown;
+    servers?: unknown;
+    crossOriginIsolated?: unknown;
+  };
   const fetch = Array.isArray(raw.fetch)
     ? raw.fetch
         .filter(Predicate.isString)
@@ -66,6 +84,7 @@ export function parseManifest(value: unknown): SiteManifest {
     spa: raw.spa === true,
     data: { allow: parseDataAllow(raw.data) },
     servers: parseServers(raw.servers),
+    crossOriginIsolated: raw.crossOriginIsolated === true,
   };
 }
 

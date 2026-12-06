@@ -147,9 +147,10 @@ test("artifacts are at <root>/<id>", () => {
     "http://localhost:1337/k3j9x0abcd12",
   );
   assert.equal(napLabel(nap, "nap.example.com"), "nap.example.com/k3j9x0abcd12");
+  // A nap on its own host is at <root>/<name> too: Nap's page there frames its host.
   assert.equal(
     napUrl({ slug: "elo", kind: "site" }, { rootDomain: "nap.example.com" }),
-    "https://elo.nap.example.com/",
+    "https://nap.example.com/elo",
   );
 });
 

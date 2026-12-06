@@ -24,8 +24,8 @@ export type ProductionSettings = {
   /**
    * The zone of a separate content domain (napConfig.contentDomain), where naps on their own
    * host run: two proxied DNS records, <content> and *.<content>. Nap adds the Worker routes and
-   * an Access application for it ("nap-content", same policies and session length as
-   * humanAccess). Leave it out when the content domain is the root domain.
+   * the Access application that lets those hosts through (contentAccess). Leave it out when the
+   * content domain is the root domain.
    */
   content?: {
     zoneId: string;
@@ -100,8 +100,11 @@ export function productionSettings(
     !config.people?.length === !config.accessPolicies?.length ||
     (config.bypassPolicy && !config.accessPolicies?.length) ||
     ![rootDomain, `${rootDomain}/*`].some((path) => protectedPaths.has(path)) ||
-    ![`*.${rootDomain}`, `*.${rootDomain}/*`].some((path) => protectedPaths.has(path)) ||
-    // The content domain has an application of its own (contentAccess), with its own audience.
+    // Naps' hosts have an application of their own that lets them through (contentAccess): the
+    // Worker checks its own sessions there. With a separate content domain, humanAccess still
+    // covers *.<root>, where old links only redirect; without one, *.<root> is the naps' hosts.
+    [`*.${rootDomain}`, `*.${rootDomain}/*`].some((path) => protectedPaths.has(path)) !==
+      separate ||
     (separate &&
       [...protectedPaths].some(
         (path) => path && (path.startsWith(`${content}/`) || path.includes(`.${content}/`)),
@@ -113,32 +116,31 @@ export function productionSettings(
 }
 
 /**
- * The Access application of a separate content domain: <content>/* and *.<content>/*, with the
- * policies, session length, and login methods of humanAccess, so the same people sign in the same
- * way. It has its own audience tag, which the Worker checks on every content request, so a session
- * on one domain never counts on the other. Its cookie is HttpOnly, so naps cannot read it, and
- * SameSite=Lax, so links from the dashboard (another site) arrive signed in but other sites cannot
- * send it along with their own requests. Null without a separate content domain.
+ * The Access application of the naps' hosts: <content>/* and *.<content>/* with a separate
+ * content domain, else *.<root>/*. Its policy lets every request through (alchemy.run.ts). These
+ * hosts are shown in a frame on <root>, where Access's cookie would be a third-party cookie and
+ * its login pages cannot be framed, so the Worker checks a session of its own on every request
+ * there instead, which only the Access-protected page at <root>/<name> can open
+ * (src/lib/host-sessions.ts).
  */
 export function contentAccess(
   config: ProductionSettings,
   content = contentDomain,
+  rootDomain = root,
 ): ApplicationProps | null {
-  if (!config.content || !config.humanAccess) return null;
+  if (!config.humanAccess) return null;
   const human = config.humanAccess;
+  const separate = content !== rootDomain;
   return {
     type: "self_hosted",
     name: `${human.name ?? "nap"}-content`,
-    domain: `${content}/*`,
-    destinations: [
-      { type: "public", uri: `${content}/*` },
-      { type: "public", uri: `*.${content}/*` },
-    ],
-    sessionDuration: human.sessionDuration,
-    ...(human.allowedIdps ? { allowedIdps: human.allowedIdps } : {}),
-    autoRedirectToIdentity: human.autoRedirectToIdentity,
+    domain: separate ? `${content}/*` : `*.${rootDomain}/*`,
+    destinations: separate
+      ? [
+          { type: "public", uri: `${content}/*` },
+          { type: "public", uri: `*.${content}/*` },
+        ]
+      : [{ type: "public", uri: `*.${rootDomain}/*` }],
     appLauncherVisible: false,
-    httpOnlyCookieAttribute: true,
-    sameSiteCookieAttribute: "lax",
   };
 }

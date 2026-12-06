@@ -7,7 +7,13 @@ import { handleVisitorAccessRequest, visitorRequestState } from "~/lib/access-re
 import { noAccessHeaders, noAccessPage } from "~/lib/no-access-page";
 import { findRedirect } from "~/lib/rekey";
 import type { ArtifactRoute } from "~/lib/artifact-routes";
-import { artifactPath, isLocalHostname, napUrl, type NapPlace } from "~/lib/nap-urls";
+import {
+  artifactPath,
+  isLocalHostname,
+  napHostOrigin,
+  napUrl,
+  type NapPlace,
+} from "~/lib/nap-urls";
 import { handleNotifyRequest } from "~/lib/notifications";
 import { handleSiteAccessRequest } from "~/lib/site-access";
 import { handleSiteDataRequest } from "~/lib/site-data";
@@ -19,6 +25,9 @@ import { handleRtcRequest } from "~/lib/site-rtc";
 import { handleSiteFetch } from "~/lib/site-fetch";
 import { EXTENSIONS, GROUPS } from "~/lib/extension-registry";
 import { handleExtensionRequest } from "~/lib/extensions";
+import { frameScript } from "~/lib/frame-script";
+import { mintHostEntry } from "~/lib/host-sessions";
+import { siteManifest } from "~/lib/site-manifest";
 import { fileHeaders, findViewableNap, getNapFile, normalizeRequestPath } from "~/lib/site-serving";
 import { serveShareWidget } from "~/lib/share-widget";
 import { findVersion, listVersions, restoreVersion } from "~/lib/versions";
@@ -45,6 +54,10 @@ import COMMENTS_FRAME_SOURCE from "virtual:nap-comments-frame";
  * artifacts, the older word; naps on their own host are kind "site", see site-serving.ts.) Old
  * names (nap_redirects) redirect to the current one, and so do old links to <root>/artifact/<id>.
  *
+ * A nap on its own host is at <root>/<name> too. This page frames its host, <name>.<content>,
+ * which is its own origin, and opens a session there (host-sessions.ts). The rest of this comment
+ * is about naps in Nap's frame.
+ *
  * The name is the first path segment on the root domain, next to Nap's own routes, which always
  * win (see artifact-routes.ts).
  *
@@ -65,6 +78,8 @@ import COMMENTS_FRAME_SOURCE from "virtual:nap-comments-frame";
  *   /<slug>/_nap/comments               the comments API for the Nap bar (Access)
  *   /<slug>/_nap/versions               the history button's API (Access)
  *   /<slug>/_nap/frame                  renews the frame token while the page is open (Access)
+ *   /<slug>/_nap/host                   a nap on its own host: a new entry token for its host
+ *                                       (Access, see host-sessions.ts)
  *   /artifact/<slug>[/<path>]           old links: redirect to /<slug>[/<path>]
  *   /_nap/frame/<token>/<path>          the artifact's files (token)
  *   /_nap/frame/<token>/_nap/ext/<name>/<path>
@@ -78,6 +93,14 @@ const FRAME_TOKEN_HOURS = 12;
 /** No allow-same-origin and no allow-top-navigation. */
 export const FRAME_SANDBOX =
   "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
+
+/**
+ * The frame of a nap on its own host. Its origin is its own (allow-same-origin): another origin
+ * than Nap's page, so it cannot reach this page or the dashboard. Pointer lock for games. It may
+ * navigate the tab after a click, as a link with target=_top does; never without one.
+ */
+export const HOST_FRAME_SANDBOX =
+  "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock allow-orientation-lock allow-presentation allow-top-navigation-by-user-activation";
 
 const FRAME_ROUTE = /^\/_nap\/frame\/([A-Za-z0-9_-]{32,64})(\/.*)?$/;
 const VERSION_ROUTE = /^\/_nap\/version\/([0-9a-f-]{36})(\/.*)?$/;
@@ -110,6 +133,7 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
   }
   if (rest === "/_nap/versions") return yield* handleArtifactVersionsRequest(slug, request);
   if (rest === "/_nap/frame") return yield* renewFrameToken(slug, request);
+  if (rest === "/_nap/host") return yield* renewHostEntry(slug, request);
   if (rest.startsWith("/_nap/")) return yield* failText(404, "Not found");
   if (request.method !== "GET" && request.method !== "HEAD") {
     return yield* failText(405, "Method not allowed", { allow: "GET, HEAD" });
@@ -123,8 +147,8 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
     if (moved) return redirect(`${artifactPath(moved)}${rest}${url.search}`);
     return statusPage(404, "Nap not found", "The link is wrong, or it was deleted.", place);
   }
-  // A nap on its own host: links to <root>/<name> go there.
-  if (access.nap.kind === "site") {
+  // A nap on its own host, locally: /s/<name>/ has it, in the tab.
+  if (access.nap.kind === "site" && place.localOrigin) {
     const target = napUrl(access.nap, place).replace(/\/$/, "");
     return redirect(`${target}${rest || "/"}${url.search}`);
   }
@@ -151,6 +175,34 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
   // The frame token is written with this person's email, which must have a profile.
   yield* ensureProfile(identity);
   yield* recordVisit(identity.email, access.nap);
+
+  // A nap on its own host: the frame loads it from <name>.<content>, its own origin, with a
+  // session there that this page opens (host-sessions.ts).
+  if (access.nap.kind === "site") {
+    const { nap, isOwner } = access;
+    const origin = napHostOrigin(slug, place);
+    return toolbarPage({
+      title: nap.title,
+      owner: nap.ownerName || nap.createdByEmail,
+      updatedAt: nap.updatedAt,
+      isOwner,
+      frameSrc: `${origin}${rest || "/"}${url.search}`,
+      accessPath: `${base}/_nap/access`,
+      dashboardUrl: "/",
+      artifact: {
+        sandbox: HOST_FRAME_SANDBOX,
+        base,
+        bar: Boolean(nap.toolbar),
+        theme: chosenTheme(request),
+        host: {
+          origin,
+          entry: yield* mintHostEntry(slug, identity.email),
+          renewPath: `${base}/_nap/host`,
+          isolated: (yield* siteManifest(slug, nap.currentVersion)).crossOriginIsolated,
+        },
+      },
+    });
+  }
   const token = randomString(32);
   const db = yield* Database;
   yield* db.run(
@@ -185,6 +237,24 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
       theme: chosenTheme(request),
     },
   });
+});
+
+/**
+ * POST <root>/<slug>/_nap/host: a new entry token for the nap's host, for the page at
+ * <root>/<slug>, which renews its session there with it (host-sessions.ts). Access protects this
+ * path, so only someone Access still lets in, who can still view the nap, gets one.
+ */
+const renewHostEntry = Effect.fn("renewHostEntry")(function* (slug: string, request: Request) {
+  if (request.method !== "POST") {
+    return yield* fail(405, "Method not allowed", {}, { allow: "POST" });
+  }
+  yield* requireSameSite(request);
+  const identity = getIdentity(request);
+  const access = yield* findViewableNap(slug, identity.email);
+  if (access.status !== "allowed" || access.nap.kind !== "site") {
+    return yield* fail(404, "Nap not found");
+  }
+  return json({ token: yield* mintHostEntry(slug, identity.email) }, { headers: noStore });
 });
 
 /**
@@ -418,7 +488,7 @@ export const handleFrameRequest = Effect.fn("handleFrameRequest")(function* (req
  */
 function rewriteArtifactHtml(response: Response, prefix: string, viewerOrigin: string) {
   const script =
-    `<script>${frameScript(prefix, viewerOrigin)}</script>` +
+    `<script>${frameScript(prefix, viewerOrigin, { memoryStorage: true, inlineIcons: false })}</script>` +
     `<script src="${prefix}/_nap/comments-frame.js" data-viewer="${viewerOrigin}" data-prefix="${prefix}" defer></script>`;
   let injected = false;
   const rootPath = (name: string) => ({
@@ -452,35 +522,6 @@ function rewriteArtifactHtml(response: Response, prefix: string, viewerOrigin: s
       },
     })
     .transform(response);
-}
-
-/**
- * Runs first in every artifact page:
- * - The opaque origin has no localStorage or sessionStorage, and touching them throws. Give the
- *   page in-memory stand-ins, so it works. Data does not last after a reload; artifacts that need
- *   that use window.nap.db.
- * - Tell the viewer the page's path, title, and icon links, so the address bar and the tab follow.
- * - Themes: a page that lists its themes in <meta name="nap-themes" content="id=Label,…"> and
- *   styles them by <html data-theme> can switch. Tell the viewer the list, and set the theme the
- *   viewer asks for: at the start through the frame's name ("nap-theme:<id>", before the page
- *   paints), later by message.
- */
-function frameScript(prefix: string, viewerOrigin: string) {
-  return `(function(){var P=${JSON.stringify(prefix)},O=${JSON.stringify(viewerOrigin)};
-function mem(){var m=new Map();return{get length(){return m.size},key:function(i){var k=Array.from(m.keys())[i];return k===undefined?null:k},getItem:function(k){k=String(k);return m.has(k)?m.get(k):null},setItem:function(k,v){m.set(String(k),String(v))},removeItem:function(k){m.delete(String(k))},clear:function(){m.clear()}}}
-["localStorage","sessionStorage"].forEach(function(n){try{window[n].length}catch(e){try{Object.defineProperty(window,n,{value:mem(),configurable:true})}catch(e2){}}});
-if(window.parent===window)return;
-function post(){try{var p=location.pathname;if(p.indexOf(P)===0)p=p.slice(P.length)||"/";var icons=Array.prototype.map.call(document.querySelectorAll('link[rel~="icon"]'),function(l){return{href:l.href,type:l.type,sizes:l.getAttribute("sizes")||""}});parent.postMessage({type:"nap:location",path:p+location.search+location.hash,title:document.title,icons:icons},O)}catch(e){}}
-["pushState","replaceState"].forEach(function(n){var o=history[n];history[n]=function(){var r=o.apply(this,arguments);post();return r}});
-addEventListener("popstate",post);addEventListener("hashchange",post);
-addEventListener("DOMContentLoaded",function(){post();var t=document.querySelector("title");if(t)new MutationObserver(post).observe(t,{childList:true,characterData:true,subtree:true})});
-post();
-var R=document.documentElement,themes=null,want=/^nap-theme:/.test(window.name)?window.name.slice(10):"";
-function setTheme(id){if(!themes||!themes.some(function(t){return t.id===id}))return;R.setAttribute("data-theme",id);try{parent.postMessage({type:"nap:themes",themes:themes,current:id},O)}catch(e){}}
-function findThemes(){if(themes)return true;var m=document.querySelector('meta[name="nap-themes"]');if(!m)return false;themes=(m.getAttribute("content")||"").split(",").map(function(p){var i=p.indexOf("="),id=(i<0?p:p.slice(0,i)).trim();return{id:id,label:(i<0?id:p.slice(i+1)).trim().slice(0,40)||id}}).filter(function(t){return/^[a-z][a-z0-9-]{0,31}$/.test(t.id)}).slice(0,12);var now=R.getAttribute("data-theme")||"";if(want&&want!==now&&themes.some(function(t){return t.id===want}))setTheme(want);else try{parent.postMessage({type:"nap:themes",themes:themes,current:now},O)}catch(e){}return true}
-if(!findThemes()){var mo=new MutationObserver(function(){if(findThemes())mo.disconnect()});mo.observe(R,{childList:true,subtree:true});addEventListener("DOMContentLoaded",function(){findThemes();mo.disconnect()})}
-addEventListener("message",function(e){if(e.source!==parent||e.origin!==O)return;var d=e.data;if(d&&d.type==="nap:theme"&&typeof d.theme==="string"){want=d.theme;setTheme(d.theme)}});
-})();`;
 }
 
 /**

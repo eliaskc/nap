@@ -138,7 +138,7 @@ test("asking tells the owner once, and the page goes back to where it was", asyn
   assert.equal(sent.title, "Quiz");
   assert.equal(sent.requesterName, "Anna Andersson");
   assert.equal(sent.ownerEmail, OWNER);
-  assert.equal(sent.napUrl, "https://quiz.nap.test/");
+  assert.equal(sent.napUrl, "https://nap.test/quiz");
   assert.equal(sent.answerUrl, `https://nap.test/requests/${sent.id}`);
   assert.equal(await status(env, ANNA), "pending");
   assert.deepEqual(await runNap(env, visitorRequestState("quiz", ANNA)), {

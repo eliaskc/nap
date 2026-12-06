@@ -13,10 +13,9 @@ import { route } from "~/server/route";
  * type?: "page" | "dashboard" | "slides" }. Owner only.
  * - listed: show it in the shared, organisation-wide list.
  * - toolbar: show the Nap bar above it. Off, the nap fills the window.
- * - ownHost: serve it on its own host (<name>.<root>) instead of in Nap's frame (<root>/<name>).
- *   The older `kind: "site" | "artifact"` says the same. The nap keeps its name either way, and
- *   the old URL redirects to the new one: the frame sends naps on their own host there, and their
- *   host sends naps in the frame to <root>/<name>.
+ * - ownHost: serve it from its own host (<name>.<content>, its own origin) instead of in Nap's
+ *   sandboxed frame. The older `kind: "site" | "artifact"` says the same. Either way the nap is
+ *   at <root>/<name> and keeps its name; with ownHost, Nap's page there frames its host.
  * - type: what kind of nap it is (nap-types.ts). Visit counts already stored stay as they are.
  */
 export const Route = createFileRoute("/api/sites/$slug/settings")({

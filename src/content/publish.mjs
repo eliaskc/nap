@@ -36,8 +36,9 @@
 // Options:
 //   --title "Name"         The title people see. Default: the page's <title>.
 //   --name name            New naps only: its URL, {{rootDomain}}/<name>. Default: a random id.
-//   --own-host             New naps only: serve it on its own host, <name>.{{contentDomain}}, for
-//                          the few pages that need one (see the instructions).
+//   --own-host             New naps only: serve it from its own host (its own origin), for the
+//                          few pages that need one (see the instructions). Still at
+//                          {{rootDomain}}/<name>.
 //                          (--site is the same as --own-host; --slug name the same as
 //                          --name name --own-host.)
 //   --type type            page (the default), dashboard: charts and numbers people look at
@@ -82,7 +83,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 const NAP_URL = (process.env.NAP_URL || "https://{{rootDomain}}").replace(/\/+$/, "");
-// Where naps on their own host are: <name>.{{contentDomain}}. On some Naps that is the root.
+// The hosts of naps on their own host: <name>.{{contentDomain}}. Old links name naps by them.
 const CONTENT_DOMAIN = "{{contentDomain}}";
 // One folder per Nap, by its host, so tokens for several Naps do not overwrite each other.
 const CONFIG_DIR = join(

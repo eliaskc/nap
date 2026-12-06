@@ -80,6 +80,9 @@ export const rekeyNap = Effect.fn("rekeyNap")(function* (
     move("site_documents"),
     move("comments"),
     move("artifact_frames"),
+    // Sessions on a nap's host are for that host: the new name is another one.
+    sql("DELETE FROM host_entries WHERE site_slug = ?", from),
+    sql("DELETE FROM host_sessions WHERE site_slug = ?", from),
     move("site_visits"),
     // Keep agent `replaces=<claim id>` updates pointing at the nap.
     move("drafts"),

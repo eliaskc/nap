@@ -145,7 +145,10 @@ test("publish.mjs --update takes a nap's URL on the root, the content domain, or
     const same = join(dir, "same.mjs");
     await writeFile(same, filled(undefined));
     assert.equal(await id("https://elo.nap.test/", same), "elo");
-    assert.match(filled("napcontent.test"), /its own host, <name>\.napcontent\.test/);
+    assert.match(
+      filled("napcontent.test"),
+      /hosts of naps on their own host: <name>\.napcontent\.test/,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

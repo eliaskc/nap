@@ -33,10 +33,21 @@ test("production requires reviewed proxied DNS records for both hostnames", () =
   assert.throws(() => productionSettings(config), /Invalid production settings/);
 });
 
-test("production cannot omit wildcard Access protection or people", () => {
+test("production protects the root, not the naps' hosts, and needs people", () => {
   const config = complete();
+  const separate = Boolean(napConfig.contentDomain && napConfig.contentDomain !== root);
+  config.humanAccess.domain = `*.${root}/*`;
+  config.humanAccess.destinations = [{ type: "public", uri: `*.${root}/*` }];
+  assert.throws(() => productionSettings(config), /Invalid production settings/, "the root");
+  config.humanAccess.domain = `${root}/*`;
+  // Without a separate content domain, *.<root> is the naps' hosts, which Nap's own application
+  // lets through: humanAccess must leave it out. With one, it covers old links there.
   config.humanAccess.destinations = [{ type: "public", uri: `${root}/*` }];
-  assert.throws(() => productionSettings(config), /Invalid production settings/);
+  if (separate) assert.throws(() => productionSettings(config), /Invalid production settings/);
+  else assert.equal(productionSettings(config), config);
+  config.humanAccess.destinations.push({ type: "public", uri: `*.${root}/*` });
+  if (separate) assert.equal(productionSettings(config), config);
+  else assert.throws(() => productionSettings(config), /Invalid production settings/);
   config.humanAccess = complete().humanAccess;
   config.people = [];
   assert.throws(() => productionSettings(config), /Invalid production settings/);

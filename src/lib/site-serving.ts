@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { getIdentity, objectKey } from "~/lib/nap-server";
-import { toolbarPage } from "~/lib/nap-toolbar";
+import { frameScript } from "~/lib/frame-script";
 import type { NapKind } from "~/lib/nap-urls";
 import { visitorRequestState } from "~/lib/access-requests";
 import { noAccessHeaders, noAccessPage } from "~/lib/no-access-page";
@@ -53,9 +53,11 @@ export const findViewableNap = Effect.fn("findViewableNap")(function* (
 });
 
 /**
- * Serves a nap on its own host, <name>.<content> (or /s/<name>/ locally): kind "site", an interim
- * mode for the naps that need a real origin. Naps in the frame are not served here: a visit
- * redirects to <root>/<name>, so links from before a move keep working.
+ * Serves a nap on its own host, <name>.<content> (or /s/<name>/ locally): kind "site", for the
+ * naps that need a real origin. People open it at <root>/<name>, which frames this host; the
+ * Worker checked the session here first (host-sessions.ts). Browsers that keep no cookies in
+ * frames from other sites get it in the tab instead. Naps in the frame are not served here: a
+ * visit redirects to <root>/<name>, so links from before a move keep working.
  */
 export const serveUploadedSite = Effect.fn("serveUploadedSite")(function* (
   slug: string,
@@ -69,6 +71,11 @@ export const serveUploadedSite = Effect.fn("serveUploadedSite")(function* (
     napFavicon?: Effect.Effect<Response>;
     /** Signs out of Cloudflare Access, for someone signed in with the wrong account. */
     signOutUrl?: string;
+    /**
+     * Nap's origin, whose page at <root>/<name> frames this host. Only it may frame the nap's
+     * pages, and they tell it their address (frame-script.ts). Unset locally.
+     */
+    viewerOrigin?: string;
   },
 ) {
   const url = new URL(request.url);
@@ -106,21 +113,9 @@ export const serveUploadedSite = Effect.fn("serveUploadedSite")(function* (
       noAccessHeaders,
     );
   }
-  const { nap, isOwner } = access;
+  const { nap } = access;
   const normalizedPath = normalizeRequestPath(path);
   if (isPageVisit(request, normalizedPath)) yield* recordVisit(identity.email, nap);
-
-  if (nap.toolbar && wantsToolbar(request, normalizedPath)) {
-    return toolbarPage({
-      title: nap.title,
-      owner: nap.ownerName || nap.createdByEmail,
-      updatedAt: nap.updatedAt,
-      isOwner,
-      frameSrc: url.pathname + url.search,
-      accessPath: options.accessPath ?? "/_nap/access",
-      dashboardUrl: options.dashboardUrl ?? "/",
-    });
-  }
 
   let object = yield* getNapFile(nap, normalizedPath, request);
   // A folder without its slash: /games/connections means /games/connections/.
@@ -149,12 +144,46 @@ export const serveUploadedSite = Effect.fn("serveUploadedSite")(function* (
   if (!object) return yield* failText(404, "File not found");
 
   const headers = fileHeaders(object);
-  if (nap.toolbar) {
-    // The toolbar page frames the files from the same host. Nobody else may frame them.
-    headers.set("content-security-policy", "frame-ancestors 'self'");
-    headers.set("vary", "sec-fetch-dest");
+  if (!options.viewerOrigin) return new Response(object.body, { headers });
+  // Nap's page frames the nap, and the nap may frame its own pages. Nobody else may frame them.
+  headers.set("content-security-policy", `frame-ancestors 'self' ${options.viewerOrigin}`);
+  if ((yield* siteManifest(nap.slug, nap.currentVersion)).crossOriginIsolated) {
+    // Isolated, and embeddable in Nap's isolated page (nap-toolbar.ts).
+    headers.set("cross-origin-embedder-policy", "require-corp");
+    headers.set("cross-origin-opener-policy", "same-origin");
+    headers.set("cross-origin-resource-policy", "cross-origin");
   }
-  return new Response(object.body, { headers });
+  const response = new Response(object.body, { headers });
+  // Pages in Nap's frame tell Nap's page their address, title, and theme.
+  const contentType = headers.get("content-type") ?? "";
+  if (
+    request.method !== "GET" ||
+    request.headers.get("sec-fetch-dest") !== "iframe" ||
+    !/^text\/html/i.test(contentType)
+  ) {
+    return response;
+  }
+  const script = `<script>${frameScript("", options.viewerOrigin, { memoryStorage: false, inlineIcons: true })}</script>`;
+  let injected = false;
+  return new HTMLRewriter()
+    .on("*", {
+      // The first element: inside <html>, <head>, or <body>, else before it (a fragment).
+      element(element) {
+        if (injected) return;
+        injected = true;
+        if (["html", "head", "body"].includes(element.tagName)) {
+          element.prepend(script, { html: true });
+        } else {
+          element.before(script, { html: true });
+        }
+      },
+    })
+    .onDocument({
+      end(end) {
+        if (!injected) end.append(script, { html: true });
+      },
+    })
+    .transform(response);
 });
 
 /**
@@ -208,17 +237,6 @@ function isPagePath(normalizedPath: string, request: Request) {
   const segments = normalizedPath.split("/");
   const name = segments.at(-1) === "index.html" ? (segments.at(-2) ?? "") : (segments.at(-1) ?? "");
   return !name.includes(".");
-}
-
-/**
- * A top-level page visit. Frame loads, scripts, images, and fetches get the files. Browsers
- * without Sec-Fetch-Dest also get the files, without the toolbar.
- */
-function wantsToolbar(request: Request, normalizedPath: string) {
-  if (request.method !== "GET") return false;
-  if (request.headers.get("sec-fetch-dest") !== "document") return false;
-  const name = normalizedPath.split("/").pop() ?? "";
-  return /\.html?$/i.test(name) || !name.includes(".");
 }
 
 /** Old artifact host. `artifacts.<root>/<slug>` now redirects to `<root>/<slug>`. */

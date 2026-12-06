@@ -136,13 +136,13 @@ test("people added to a nap hear about it once, and nobody else does", async () 
   assert.equal(post.text, "Olle Owner shared Quiz <3 with you");
   assert.match(
     post.blocks[0].text.text,
-    /\*Olle Owner\* shared \*<https:\/\/quiz\.nap\.test\/\|Quiz &lt;3>\*/,
+    /\*Olle Owner\* shared \*<https:\/\/nap\.test\/quiz\|Quiz &lt;3>\*/,
   );
   assert.deepEqual(
     post.blocks[0].accessory.options.map((option) => option.value),
     ["mute:quiz", "email:quiz"],
   );
-  assert.equal(post.blocks[1].elements[0].url, "https://quiz.nap.test/");
+  assert.equal(post.blocks[1].elements[0].url, "https://nap.test/quiz");
 
   // Saving again, adding someone, and taking Anna off and back on: only Bo is new.
   await share(env, [ANNA, BO]);

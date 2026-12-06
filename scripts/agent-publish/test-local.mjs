@@ -61,6 +61,48 @@ async function call(path, options = {}) {
 
 const as = (email) => ({ "x-nap-dev-email": email });
 const signedIn = (email) => ({ "cf-access-authenticated-user-email": email, ...as(email) });
+/**
+ * A session on the host of a nap on its own host, as Nap's page at <root>/<slug> opens one for
+ * `email`: the entry token in that page, spent at <slug>.<root>/_nap/enter.
+ */
+async function hostSession(slug, email) {
+  const page = await call(`/${slug}`, {
+    host: ROOT,
+    headers: { ...signedIn(email), "sec-fetch-dest": "document" },
+  });
+  const entry = page.text.match(/data-entry="([^"]+)"/)?.[1];
+  assert.ok(entry, `an entry token in the page: ${page.status} ${page.text.slice(0, 120)}`);
+  const opened = await call("/_nap/enter", {
+    method: "POST",
+    host: `${slug}.${ROOT}`,
+    headers: {
+      origin: `https://${ROOT}`,
+      "content-type": "application/x-www-form-urlencoded",
+      "sec-fetch-site": "cross-site",
+      "sec-fetch-mode": "cors",
+    },
+    body: `token=${entry}`,
+  });
+  assert.equal(opened.status, 204, opened.text);
+  return [opened.headers["set-cookie"]]
+    .flat()
+    .map((cookie) => cookie.split(";")[0])
+    .join("; ");
+}
+/** The frame at <root>/<name> loading a page of its host. */
+const frameLoad = {
+  "sec-fetch-site": "cross-site",
+  "sec-fetch-mode": "navigate",
+  "sec-fetch-dest": "iframe",
+};
+/** A request to a nap's host from its own pages (or its frame, with frameLoad). */
+const onHost = (slug, cookie, path, { headers = {}, ...options } = {}) =>
+  call(path, {
+    host: `${slug}.${ROOT}`,
+    ...options,
+    headers: { cookie, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", ...headers },
+  });
+
 const jsonBody = (value) => ({
   headers: { "content-type": "application/json" },
   body: JSON.stringify(value),
@@ -416,15 +458,15 @@ try {
   assert.equal(listing.json?.listed, true, listing.text);
   assert.equal(await listed("x@example.com"), undefined, "a listed artifact stays off lists");
 
-  // Move it to its own host, with the older kind field. It keeps its name, and <root>/<name>
-  // redirects to the host. Now invited people and, once listed, everyone see it.
+  // Move it to its own host, with the older kind field. It keeps its name and <root>/<name>,
+  // where Nap's page now frames its host. Now invited people and, once listed, everyone see it.
   const toHost = await settings({ kind: "site" });
   assert.equal(toHost.json.kind, "site");
   assert.equal(toHost.json.ownHost, true);
   assert.equal(toHost.json.slug, artifact.slug, "the name stays");
   const moved = await viewer(OWNER, `${artifactPath}/notes/`);
-  assert.equal(moved.status, 302);
-  assert.equal(moved.headers.location, `https://${contentHost}/notes/`);
+  assert.equal(moved.status, 200, moved.text);
+  assert.match(moved.text, new RegExp(`data-src="https://${contentHost}/notes/"`));
   assert.equal((await frame("/")).status, 404, "frame tokens stop at the move");
   const asInvited = await listed(OTHER);
   assert.equal(asInvited.invited, true, "shared with me");
@@ -436,28 +478,37 @@ try {
     "only the owner deletes it",
   );
 
-  // Sites with the toolbar: a top-level visit gets the toolbar page, which frames the same host.
-  // Frame loads get the files.
-  const sitePage = (email, dest) =>
-    call("/", { host: contentHost, headers: { ...signedIn(email), "sec-fetch-dest": dest } });
-  const toolbar = await sitePage(OWNER, "document");
-  assert.equal(toolbar.status, 200, toolbar.text);
-  assert.match(toolbar.text, /data-nap-content src="\/"/, "toolbar frames the same host");
-  assert.match(toolbar.text, /_nap\/share\.js/, "owner sees the share button");
-  assert.match(toolbar.headers.vary, /sec-fetch-dest/i);
-  const siteContent = await sitePage(OWNER, "iframe");
+  // With the bar: Nap's page has it, with Share for the owner, and frames the host. The frame
+  // gets the files, and only Nap's page may frame them.
+  const hostPage = await viewer(OWNER);
+  assert.match(hostPage.text, /<header>/);
+  assert.match(hostPage.text, /_nap\/share\.js/, "owner sees the share button");
+  assert.doesNotMatch(hostPage.text, /comments\.js/, "no comments on its own host");
+  const ownerCookie = await hostSession(artifact.slug, OWNER);
+  const siteContent = await onHost(artifact.slug, ownerCookie, "/", { headers: frameLoad });
   assert.match(siteContent.text, /v4/);
-  assert.equal(siteContent.headers["content-security-policy"], "frame-ancestors 'self'");
+  assert.equal(
+    siteContent.headers["content-security-policy"],
+    `frame-ancestors 'self' https://${ROOT}`,
+  );
   // Sites without their own /favicon.ico get Nap's.
-  const favicon = await call("/favicon.ico", { host: contentHost, headers: signedIn(OWNER) });
+  const favicon = await onHost(artifact.slug, ownerCookie, "/favicon.ico");
   assert.equal(favicon.status, 200, "sites get Nap's favicon");
   assert.match(favicon.headers["content-type"], /icon/);
+  // Without a session, the host sends tabs to <root>/<name> and serves nothing.
+  const tabOnHost = await call("/notes?x=1", {
+    host: contentHost,
+    headers: { ...signedIn(OWNER), "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
+  });
+  assert.equal(tabOnHost.status, 302);
+  assert.equal(tabOnHost.headers.location, `https://${ROOT}${artifactPath}/notes?x=1`);
+  assert.equal((await call("/", { host: contentHost, headers: signedIn(OWNER) })).status, 401);
 
-  // Toolbar off: top-level visits get the files directly.
+  // Bar off: Nap's page is only the frame.
   assert.equal((await settings({ toolbar: false })).json.toolbar, false);
-  const bare = await sitePage(OWNER, "document");
-  assert.match(bare.text, /v4/, "no toolbar page");
-  assert.equal(bare.headers["content-security-policy"], undefined, "no frame limit");
+  const bare = await viewer(OWNER);
+  assert.doesNotMatch(bare.text, /<header>/, "no bar");
+  assert.match(bare.text, new RegExp(`data-src="https://${contentHost}/"`));
 
   assert.equal((await call("/", { host: `a.b.${ROOT}`, headers: signedIn(OWNER) })).status, 404);
 
@@ -526,16 +577,17 @@ try {
   });
   assert.equal(siteClaim.status, 200, siteClaim.text);
   assert.equal(siteClaim.json.site.visibility, "private", "the claim sets the access");
-  assert.equal(
-    (await call("/", { host: `team-map.${ROOT}`, headers: signedIn(OTHER) })).status,
-    403,
-    "private site is closed to others",
+  // Its nap.json (below). Manifests are cached per version, so this writes it before anything
+  // reads it.
+  await nap.put(
+    `sites/team-map/versions/${siteClaim.json.site.currentVersion}/nap.json`,
+    JSON.stringify({ spa: true, fetch: ["api.example.com", `*.${ROOT}`] }),
   );
-  const siteDocument = await call("/", {
-    host: `team-map.${ROOT}`,
-    headers: { ...signedIn(OWNER), "sec-fetch-dest": "document" },
-  });
-  assert.match(siteDocument.text, /map/, "new sites have no toolbar by default");
+  assert.equal((await viewer(OTHER, "/team-map")).status, 403, "private site is closed to others");
+  const siteDocument = await viewer(OWNER, "/team-map");
+  assert.doesNotMatch(siteDocument.text, /<header>/, "new sites have no bar by default");
+  const mapCookie = await hostSession("team-map", OWNER);
+  assert.match((await onHost("team-map", mapCookie, "/", { headers: frameLoad })).text, /map/);
   // The local stand-in /s/<name>/ never serves a nap's code on the root host.
   assert.equal(
     (await call("/s/team-map/", { host: ROOT, headers: signedIn(OWNER) })).status,
@@ -543,13 +595,8 @@ try {
     "/s/ is local only",
   );
 
-  // nap.json: "spa" serves the root index.html for page paths without a file. Manifests are
-  // cached per version, so this writes it before anything reads it.
-  const teamMapPage = (path) => call(path, { host: `team-map.${ROOT}`, headers: signedIn(OWNER) });
-  await nap.put(
-    `sites/team-map/versions/${siteClaim.json.site.currentVersion}/nap.json`,
-    JSON.stringify({ spa: true, fetch: ["api.example.com", `*.${ROOT}`] }),
-  );
+  // nap.json: "spa" serves the root index.html for page paths without a file.
+  const teamMapPage = (path) => onHost("team-map", mapCookie, path, { headers: frameLoad });
   const spaPage = await teamMapPage("/games/mini?date=2026-01-01");
   assert.equal(spaPage.status, 200, spaPage.text);
   assert.match(spaPage.text, /map/, "a page path gets index.html");
@@ -557,20 +604,20 @@ try {
   assert.equal((await teamMapPage("/assets/missing.js")).status, 404, "files stay 404");
 
   // Fetches: only GET over https, to the hosts the live version's nap.json lists.
-  const siteFetch = (target, email = OWNER, extra = {}) =>
-    call(`/_nap/fetch?url=${encodeURIComponent(target)}`, {
-      host: `team-map.${ROOT}`,
-      headers: { ...signedIn(email), ...extra },
+  const siteFetch = (target, cookie = mapCookie, extra = {}) =>
+    onHost("team-map", cookie, `/_nap/fetch?url=${encodeURIComponent(target)}`, {
+      headers: extra,
     });
   assert.equal((await siteFetch("https://example.com/")).status, 403, "unlisted host");
   assert.match((await siteFetch("https://example.com/")).json.error, /not in this nap/);
   assert.equal((await siteFetch("http://api.example.com/")).status, 403, "https only");
   assert.equal((await siteFetch(`https://x.${ROOT}/`)).status, 403, "never Nap's own hosts");
-  assert.equal((await siteFetch("https://api.example.com/", OTHER)).status, 403, "viewers only");
+  assert.equal((await siteFetch("https://api.example.com/", "")).status, 401, "viewers only");
   assert.equal(
-    (await siteFetch("https://api.example.com/", OWNER, { "sec-fetch-site": "cross-site" })).status,
+    (await siteFetch("https://api.example.com/", mapCookie, { "sec-fetch-site": "cross-site" }))
+      .status,
     403,
-    "same-site pages only",
+    "its own pages only",
   );
   assert.equal((await siteFetch("not a url")).status, 400);
 
@@ -589,7 +636,7 @@ try {
   assert.equal(toFrame.json.ownHost, false);
   const fromSiteHost = await call("/notes/?x=1", {
     host: `team-map.${ROOT}`,
-    headers: signedIn(OWNER),
+    headers: { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
   });
   assert.equal(fromSiteHost.status, 302);
   assert.equal(fromSiteHost.headers.location, `https://${ROOT}/team-map/notes/?x=1`);
@@ -649,13 +696,13 @@ try {
   const ownSlugs = (await call("/api/sites", { headers: as(OWNER) })).json.sites.map((s) => s.slug);
   assert.ok(ownSlugs.includes(mapId) && !ownSlugs.includes("team-map"), "old names are not shown");
 
-  // And back to its own host: it keeps its name, and <root>/<name> sends people there.
+  // And back to its own host: it keeps its name, and <root>/<name> frames its host.
   const backToHost = await mapSettings(mapId, { ownHost: true });
   assert.equal(backToHost.json.slug, mapId);
   assert.equal(backToHost.json.kind, "site");
   const toOwnHost = await viewer(OWNER, `/${mapId}/notes/`);
-  assert.equal(toOwnHost.status, 302);
-  assert.equal(toOwnHost.headers.location, `https://${mapId}.${ROOT}/notes/`);
+  assert.equal(toOwnHost.status, 200, toOwnHost.text);
+  assert.match(toOwnHost.text, new RegExp(`data-src="https://${mapId}.${ROOT}/notes/"`));
   const viaOldSlug = await viewer(OWNER, "/team-map");
   assert.equal(viaOldSlug.headers.location, `/${mapId}`);
   const viaOldLink = await viewer(OWNER, "/artifact/team-map");
@@ -663,7 +710,7 @@ try {
   const deleted = await call(`/api/sites/${mapId}`, { method: "DELETE", headers: as(OWNER) });
   assert.equal(deleted.status, 200, deleted.text);
   assert.equal(
-    (await call("/", { host: `team-map.${ROOT}`, headers: signedIn(OWNER) })).status,
+    (await viewer(OWNER, "/team-map")).status,
     404,
     "deleting a nap removes its redirects",
   );
@@ -751,17 +798,12 @@ try {
     "unknown types are refused",
   );
 
-  // The same on a dashboard's own host.
+  // The same for a dashboard on its own host, which is at <root>/<name> too.
   await typeSettings(board, { type: "dashboard" });
   assert.equal((await typeSettings(board, { ownHost: true })).status, 200);
-  const onHost = (path) =>
-    call(path.replace(`/${board}`, "/"), {
-      host: `${board}.${ROOT}`,
-      headers: { ...signedIn(OTHER), "sec-fetch-dest": "document" },
-    });
-  assert.equal((await openTwice(board, onHost)).count, 2, "counts stored before stay");
+  assert.equal((await openTwice(board)).count, 2, "counts stored before stay");
   await nap.sql("DELETE FROM site_visits WHERE site_slug = ?", board);
-  assert.equal((await openTwice(board, onHost)).count, 1, "a dashboard on its own host too");
+  assert.equal((await openTwice(board)).count, 1, "a dashboard on its own host too");
 
   // Loads (sites.view_count): every load of a nap's page by anyone, the owner and repeat opens
   // included, for every type, in the frame and on its own host. Not files, Nap's own routes,
@@ -822,27 +864,29 @@ try {
     await settle();
     assert.equal(await loadsOf(slug, 4), 4, `${type}: files, routes, and renewals are not loads`);
 
-    // On its own host, with the bar: the bar page is not a load; its frame getting the page is.
+    // On its own host, with the bar: Nap's page (and opening the session) is not a load; its
+    // frame getting the page is.
     assert.equal((await typeSettings(slug, { ownHost: true, toolbar: true })).status, 200);
-    const hosted = (email, path, dest) =>
-      call(path, {
-        host: `${slug}.${ROOT}`,
-        headers: { ...signedIn(email), "sec-fetch-dest": dest },
-      });
-    assert.match((await hosted(OTHER, "/", "document")).text, /data-nap-content/);
+    const cookies = {
+      [OTHER]: await hostSession(slug, OTHER),
+      [OWNER]: await hostSession(slug, OWNER),
+    };
+    const hosted = (email, path, headers = frameLoad) =>
+      onHost(slug, cookies[email], path, { headers });
+    assert.match((await viewer(OTHER, `/${slug}`)).text, /data-host-origin/);
     await settle();
-    assert.equal(await loadsOf(slug, 4), 4, `${type}: the bar page is not a load`);
-    assert.match((await hosted(OTHER, "/", "iframe")).text, /loads/);
+    assert.equal(await loadsOf(slug, 4), 4, `${type}: Nap's page is not a load`);
+    assert.match((await hosted(OTHER, "/")).text, /loads/);
     assert.equal(await loadsOf(slug, 5), 5, `${type}: a load on its own host`);
-    await hosted(OTHER, "/", "iframe");
+    await hosted(OTHER, "/");
     assert.equal(await loadsOf(slug, 6), 6, `${type}: and again`);
-    await hosted(OWNER, "/", "iframe");
+    await hosted(OWNER, "/");
     assert.equal(await loadsOf(slug, 7), 7, `${type}: the owner's too`);
-    assert.equal((await hosted(OTHER, "/app.js", "script")).status, 200);
+    assert.equal((await hosted(OTHER, "/app.js", {})).status, 200);
     // Nobody else may open it now: the access-denied page is not a load.
     await nap.sql("UPDATE sites SET visibility = 'private' WHERE slug = ?", slug);
-    assert.equal((await hosted(OTHER, "/", "document")).status, 403);
-    assert.equal((await hosted(OTHER, "/", "iframe")).status, 403);
+    assert.equal((await viewer(OTHER, `/${slug}`)).status, 403);
+    assert.equal((await hosted(OTHER, "/")).status, 403);
     await settle();
     assert.equal(await loadsOf(slug, 7), 7, `${type}: assets and denied opens are not loads`);
     await nap.sql("UPDATE sites SET visibility = 'everyone' WHERE slug = ?", slug);
