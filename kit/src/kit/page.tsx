@@ -32,6 +32,7 @@ export function Page({
   indexTitle,
   indexFooter,
   glow = true,
+  width = 'text',
   className,
 }: {
   children: ReactNode
@@ -43,6 +44,12 @@ export function Page({
   indexFooter?: ReactNode
   /** The faint warm/teal background glow. */
   glow?: boolean
+  /**
+   * How wide the content goes. text: a 980px column (the default). wide: up to 1320px. full: the
+   * whole window, for big tables, calendars, boards and dashboards-like pages. Running text keeps
+   * its readable measure in all of them; use `Wide` or your own grids for what should fill it.
+   */
+  width?: 'text' | 'wide' | 'full'
   className?: string
 }) {
   const [entries, setEntries] = useState<Entry[]>([])
@@ -72,7 +79,8 @@ export function Page({
         {glow && <div className="kit-glow" aria-hidden />}
         <div
           className={cn(
-            'relative z-[1] mx-auto max-w-[1320px] px-5 pt-10 pb-24 sm:px-8 md:pt-16 lg:px-12 xl:px-14',
+            'relative z-[1] mx-auto px-5 pt-10 pb-24 sm:px-8 md:pt-16 lg:px-12 xl:px-14',
+            width === 'full' ? 'max-w-none' : 'max-w-[1320px]',
             showIndex && 'lg:grid lg:grid-cols-[176px_minmax(0,1fr)] lg:gap-x-14 xl:grid-cols-[196px_minmax(0,1fr)] xl:gap-x-16',
           )}
         >
@@ -106,7 +114,12 @@ export function Page({
               </div>
             </nav>
           )}
-          <main className={cn('kit-flow min-w-0', showIndex ? 'max-w-[980px]' : 'mx-auto max-w-[980px]')}>
+          <main
+            className={cn(
+              'kit-flow min-w-0',
+              width !== 'text' ? 'max-w-none' : showIndex ? 'max-w-[980px]' : 'mx-auto max-w-[980px]',
+            )}
+          >
             <div className="kit-flow-inner">{children}</div>
           </main>
         </div>

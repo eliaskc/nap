@@ -120,7 +120,14 @@ Never hard-code hex.
 **`Page`**: the shell: faint background glow, a readable column, and a sticky side index on
 desktop built from the `Section`s inside it. Direct children flow in a 680 px text column;
 diagrams, charts and `Wide` span the full width; `MarginNote`s float into the right margin.
-Props: `indexTitle`, `indexFooter`, `index` (default true), `glow`.
+Props: `indexTitle`, `indexFooter`, `index` (default true), `glow`, `width`.
+
+`width` is how far the content goes: `text` (the default, a 980 px column), `wide` (1320 px) or
+`full` (the whole window). Use `wide` or `full` with `index={false}` for pages that are more a
+tool than a memo: big tables, calendars, boards, side-by-side comparisons. Running text keeps its
+readable measure; put what should fill the width in `Wide` or `Section`, and lay it out freely with
+Tailwind grids and flex around the kit's parts. The components are parts to compose, not a template
+to fill in.
 
 ```tsx
 <Page indexTitle="Storage memo">…</Page>
