@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, type Plugin } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
+import { checkThemes, themesHead, type ThemeFile } from './scripts/themes.ts'
 
 const stub = path.resolve(import.meta.dirname, './src/lib/stubs/shiki-stub.ts')
 
@@ -46,31 +47,23 @@ function requireTitle(mode: string): Plugin {
   }
 }
 
-type ThemeFile = { default: string; themes: Array<{ id: string; label: string }> }
-
 /**
- * The page's themes, from theme.json: sets the default one on <html data-theme>, and lists them
- * in <meta name="nap-themes"> (id=Label pairs), which tells Nap that the page can switch theme.
- * Nap then offers the choice in its bar and sets data-theme. Remove the meta tag's line here, or
- * build with a theme.json that lists one theme, for a page that should not switch: one with its
- * own colours or art.
+ * The page's themes, from theme.json (scripts/themes.ts): sets the default one on
+ * <html data-theme>, and lists them in <meta name="nap-themes"> (id=Label pairs), which tells Nap
+ * that the page can switch theme. Nap then offers the choice in its bar and sets data-theme.
+ * Seasonal themes add a small script that does both when the page opens. Build with a theme.json
+ * that lists one theme for a page that should not switch: one with its own colours or art.
  */
 function themes(): Plugin {
   const file = JSON.parse(readFileSync(path.resolve(import.meta.dirname, 'theme.json'), 'utf8')) as ThemeFile
-  const ids = file.themes.map((theme) => theme.id)
-  if (!ids.includes(file.default)) throw new Error(`theme.json: the default "${file.default}" is not one of its themes`)
-  for (const theme of file.themes) {
-    if (!/^[a-z][a-z0-9-]*$/.test(theme.id)) throw new Error(`theme.json: "${theme.id}" is not a theme id (lowercase letters, digits, "-")`)
-    if (/[,=]/.test(theme.label)) throw new Error(`theme.json: the label "${theme.label}" may not contain "," or "="`)
-  }
+  checkThemes(file)
+  const { theme, head } = themesHead(file)
   return {
     name: 'kit:themes',
     transformIndexHtml(html) {
-      const list = file.themes.map((theme) => `${theme.id}=${theme.label}`).join(',')
-      const meta = file.themes.length > 1 ? `\n    <meta name="nap-themes" content="${list}" />` : ''
       return html
-        .replace(/<html\b(?![^>]*\bdata-theme=)/i, `<html data-theme="${file.default}"`)
-        .replace(/(<meta name="viewport"[^>]*>)/i, `$1${meta}`)
+        .replace(/<html\b(?![^>]*\bdata-theme=)/i, `<html data-theme="${theme}"`)
+        .replace(/(<meta name="viewport"[^>]*>)/i, (meta) => (head ? `${meta}\n    ${head}` : meta))
     },
   }
 }

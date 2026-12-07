@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { chromium } from "playwright-core";
 import { startLocalNap } from "../lib/local-nap.mjs";
+import { themesHead } from "../../kit/scripts/themes.ts";
 
 const PORT = 8798;
 const OWNER = "elias@example.test";
@@ -103,6 +104,72 @@ const THEMED = `<!doctype html>
 </head>
 <body><h1>Themed</h1><script>window.bodyTheme = document.documentElement.dataset.theme;</script></body>
 </html>`;
+const mmdd = (date) =>
+  `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const inDays = (days) =>
+  new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + days);
+const seasonal = (title, season) => `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+${
+  themesHead({
+    default: "plain",
+    themes: [
+      { id: "plain", label: "Plain" },
+      { id: "party", label: "Party", season },
+    ],
+  }).head
+}
+<title>${title}</title>
+</head>
+<body><h1>${title}</h1></body>
+</html>`;
+
+async function seasons(context, token) {
+  const now = await publish(
+    token,
+    "title=Season&access=private",
+    seasonal("Season", { from: mmdd(inDays(-1)), to: mmdd(inDays(1)) }),
+  );
+  const later = await publish(
+    token,
+    "title=Later&access=private",
+    seasonal("Later", { from: mmdd(inDays(3)), to: mmdd(inDays(5)) }),
+  );
+  const page = await context.newPage();
+  page.on("pageerror", (error) => console.error("page error:", error));
+
+  // In its season, a seasonal theme is the default and one of the choices.
+  await context.clearCookies();
+  await page.goto(`http://localhost:${PORT}/${now}`);
+  const select = page.locator("#nap-theme-slot select");
+  await select.waitFor();
+  assert.deepEqual(await select.locator("option").allTextContents(), ["Plain", "Party"]);
+  assert.equal(await select.inputValue(), "party");
+  assert.equal(await themeOf(page), "party");
+
+  // Turning it off lasts until the season ends, not a year.
+  await select.selectOption("plain");
+  await until(async () => (await themeOf(page)) === "plain", "the page switches to plain");
+  const cookie = (await context.cookies()).find((c) => c.name === "nap-theme");
+  const end = inDays(2).getTime() / 1000;
+  assert.ok(
+    Math.abs(cookie.expires - end) < 120,
+    `the choice ends with the season (${cookie.expires} vs ${end})`,
+  );
+  await page.reload();
+  await select.waitFor();
+  await until(async () => (await select.inputValue()) === "plain", "the bar shows plain");
+
+  // Outside its season it is not offered, so there is nothing to choose.
+  await page.goto(`http://localhost:${PORT}/${later}`);
+  await until(async () => Boolean(napFrame(page)), "the frame loads");
+  await napFrame(page).waitForSelector("h1");
+  assert.equal(await page.locator("#nap-theme-slot select").count(), 0);
+  assert.equal(await themeOf(page), "plain");
+  await page.close();
+}
 const UNTHEMED = `<!doctype html><html data-theme="own"><title>Own look</title><h1>Own look</h1></html>`;
 
 async function themes(context, token) {
@@ -265,8 +332,9 @@ try {
     return route.continue({ headers: { ...request.headers(), "x-nap-dev-email": OWNER } });
   });
   await themes(context, token);
+  await seasons(context, token);
   await slides(context, token);
-  console.log("Frame browser checks passed: themes and slides.");
+  console.log("Frame browser checks passed: themes, seasonal themes and slides.");
 } finally {
   await browser?.close();
   await nap?.stop();

@@ -72,6 +72,10 @@ Never hard-code hex.
   `<meta name="nap-themes">`, Nap offers the choice in its bar, and each viewer sees the theme
   they picked (the page's default until they do). So check the page in every theme: `/?theme=<id>`
   in dev, and `THEME=<id> node scripts/shot.mjs …` for a screenshot.
+- A theme in `theme.json` can have a season, such as `"season": { "from": "advent", "to": "01-13" }`
+  (MM-DD, both days included; `advent` is the first Sunday of Advent). In its season it is the
+  default and one of the choices; outside it the page does not offer it. The page works this out
+  when it opens, so a published page follows the calendar without being published again.
 - A page with its own colours, art, or anything that does not come from the tokens should not
   switch. Give `theme.json` only the theme you designed for, and the build leaves the meta tag out.
 - For a one-off look, add a theme to `instance.css` and `theme.json` rather than editing

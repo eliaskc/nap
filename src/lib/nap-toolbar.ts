@@ -184,8 +184,9 @@ const VIEWER_SOURCE = String.raw`(() => {
 
   // Themes. A page that can switch theme says which it has (see frameScript). The person's
   // choice is a cookie, for every nap with a theme of that name: Nap puts it in the frame's
-  // name when it serves this page, so the nap starts in it.
-  function showThemes(themes, current) {
+  // name when it serves this page, so the nap starts in it. While a page's default is seasonal,
+  // until is when its season ends, and a choice lasts until then: next season starts afresh.
+  function showThemes(themes, current, until) {
     const slot = document.getElementById("nap-theme-slot");
     if (!slot) return;
     slot.textContent = "";
@@ -201,7 +202,9 @@ const VIEWER_SOURCE = String.raw`(() => {
     });
     select.value = current;
     select.addEventListener("change", () => {
-      document.cookie = "nap-theme=" + select.value + "; path=/; max-age=31536000; samesite=lax";
+      const left = Math.ceil((until - Date.now()) / 1000);
+      const age = left > 0 ? Math.min(left, 31536000) : 31536000;
+      document.cookie = "nap-theme=" + select.value + "; path=/; max-age=" + age + "; samesite=lax";
       frame.contentWindow.postMessage({ type: "nap:theme", theme: select.value }, frameTarget);
     });
     slot.appendChild(select);
@@ -379,7 +382,8 @@ const VIEWER_SOURCE = String.raw`(() => {
         .filter((theme) => theme && /^[a-z][a-z0-9-]{0,31}$/.test(theme.id) && typeof theme.label === "string")
         .slice(0, 12)
         .map((theme) => ({ id: theme.id, label: theme.label.slice(0, 40) }));
-      showThemes(themes, typeof data.current === "string" ? data.current : "");
+      const until = Number.isFinite(data.until) && data.until > 0 ? data.until : 0;
+      showThemes(themes, typeof data.current === "string" ? data.current : "", until);
       return;
     }
     if (data && data.type === "nap:slides" && Number.isInteger(data.index) && Number.isInteger(data.count)) {

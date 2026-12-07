@@ -10,7 +10,8 @@
  * - Themes: a page that lists its themes in <meta name="nap-themes" content="id=Label,…"> and
  *   styles them by <html data-theme> can switch. Tell the viewer the list, and set the theme the
  *   viewer asks for: at the start through the frame's name ("nap-theme:<id>", before the page
- *   paints), later by message.
+ *   paints), later by message. A page whose default is seasonal (kit/scripts/themes.ts) puts the
+ *   season's end on the meta tag as data-until, and the viewer keeps another choice only until then.
  * - `memoryStorage`: an opaque origin has no localStorage or sessionStorage, and touching them
  *   throws. Give the page in-memory stand-ins, so it works. Data does not last after a reload;
  *   naps in the frame that need that use window.nap.db.
@@ -35,9 +36,9 @@ function post(){try{var p=location.pathname;if(P&&p.indexOf(P)===0)p=p.slice(P.l
 addEventListener("popstate",post);addEventListener("hashchange",post);
 addEventListener("DOMContentLoaded",function(){post();var t=document.querySelector("title");if(t)new MutationObserver(post).observe(t,{childList:true,characterData:true,subtree:true})});
 post();
-var R=document.documentElement,themes=null,want=/^nap-theme:/.test(window.name)?window.name.slice(10):"";
-function setTheme(id){if(!themes||!themes.some(function(t){return t.id===id}))return;R.setAttribute("data-theme",id);try{parent.postMessage({type:"nap:themes",themes:themes,current:id},O)}catch(e){}}
-function findThemes(){if(themes)return true;var m=document.querySelector('meta[name="nap-themes"]');if(!m)return false;themes=(m.getAttribute("content")||"").split(",").map(function(p){var i=p.indexOf("="),id=(i<0?p:p.slice(0,i)).trim();return{id:id,label:(i<0?id:p.slice(i+1)).trim().slice(0,40)||id}}).filter(function(t){return/^[a-z][a-z0-9-]{0,31}$/.test(t.id)}).slice(0,12);var now=R.getAttribute("data-theme")||"";if(want&&want!==now&&themes.some(function(t){return t.id===want}))setTheme(want);else try{parent.postMessage({type:"nap:themes",themes:themes,current:now},O)}catch(e){}return true}
+var R=document.documentElement,themes=null,until=0,want=/^nap-theme:/.test(window.name)?window.name.slice(10):"";
+function setTheme(id){if(!themes||!themes.some(function(t){return t.id===id}))return;R.setAttribute("data-theme",id);try{parent.postMessage({type:"nap:themes",themes:themes,current:id,until:until},O)}catch(e){}}
+function findThemes(){if(themes)return true;var m=document.querySelector('meta[name="nap-themes"]');if(!m)return false;themes=(m.getAttribute("content")||"").split(",").map(function(p){var i=p.indexOf("="),id=(i<0?p:p.slice(0,i)).trim();return{id:id,label:(i<0?id:p.slice(i+1)).trim().slice(0,40)||id}}).filter(function(t){return/^[a-z][a-z0-9-]{0,31}$/.test(t.id)}).slice(0,12);until=Number(m.getAttribute("data-until"))||0;var now=R.getAttribute("data-theme")||"";if(want&&want!==now&&themes.some(function(t){return t.id===want}))setTheme(want);else try{parent.postMessage({type:"nap:themes",themes:themes,current:now,until:until},O)}catch(e){}return true}
 if(!findThemes()){var mo=new MutationObserver(function(){if(findThemes())mo.disconnect()});mo.observe(R,{childList:true,subtree:true});addEventListener("DOMContentLoaded",function(){findThemes();mo.disconnect()})}
 addEventListener("message",function(e){if(e.source!==parent||e.origin!==O)return;var d=e.data;if(d&&d.type==="nap:theme"&&typeof d.theme==="string"){want=d.theme;setTheme(d.theme)}});
 })();`;

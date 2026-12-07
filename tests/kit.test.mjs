@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { instanceContentModuleSource, instanceInstructions, kitFiles } from "../scripts/lib/kit.ts";
 import { withInstanceText } from "../scripts/lib/instance-text.ts";
+import { checkThemes, themesHead } from "../kit/scripts/themes.ts";
 
 function project(files) {
   const root = mkdtempSync(join(tmpdir(), "nap-kit-"));
@@ -80,4 +81,111 @@ test("Nap's own kit has a guide, a neutral theme, and no instance themes", () =>
   assert.match(read("src/theme/tokens.css"), /--bg:/);
   // A deck loads Nap's slides shell by the one path Nap serves it at.
   assert.match(read("slides.html"), /<script src="\/_nap\/slides\.js" defer><\/script>/);
+});
+
+test("seasonal themes: the default in season, not offered outside it", () => {
+  const file = {
+    default: "goblin",
+    themes: [
+      { id: "goblin", label: "Gren Goblins" },
+      { id: "julkoftan", label: "Julkoftan", season: { from: "advent", to: "01-13" } },
+    ],
+  };
+  checkThemes(file);
+  const { theme, head } = themesHead(file);
+  assert.equal(theme, "goblin");
+  const code = head.replace(/^<script>|<\/script>$/g, "");
+
+  function open(now) {
+    const root = {
+      attrs: {},
+      setAttribute(name, value) {
+        this.attrs[name] = value;
+      },
+    };
+    const added = [];
+    const document = {
+      documentElement: root,
+      head: { appendChild: (node) => added.push(node) },
+      createElement: () => ({
+        attrs: {},
+        setAttribute(name, value) {
+          this.attrs[name] = value;
+        },
+      }),
+    };
+    class FakeDate extends Date {
+      constructor(...args) {
+        if (args.length) super(...args);
+        else super(now);
+      }
+    }
+    new Function("document", "Date", code)(document, FakeDate);
+    const meta = added[0];
+    return {
+      theme: root.attrs["data-theme"],
+      list: meta?.content,
+      until: meta && Number(meta.attrs["data-until"]),
+    };
+  }
+  const end = (y) => new Date(y, 0, 14).getTime();
+  // 2026: Advent starts Sunday 29 November.
+  assert.deepEqual(open(new Date(2026, 10, 28, 23, 59)), {
+    theme: "goblin",
+    list: undefined,
+    until: undefined,
+  });
+  assert.deepEqual(open(new Date(2026, 10, 29)), {
+    theme: "julkoftan",
+    list: "goblin=Gren Goblins,julkoftan=Julkoftan",
+    until: end(2027),
+  });
+  assert.equal(open(new Date(2026, 11, 24)).theme, "julkoftan");
+  assert.deepEqual(open(new Date(2027, 0, 13, 23, 59)).until, end(2027));
+  assert.equal(open(new Date(2027, 0, 14)).theme, "goblin");
+  assert.equal(open(new Date(2027, 6, 1)).theme, "goblin");
+  // Christmas on a Sunday (2022): Advent starts 27 November. On a Monday (2028): 3 December.
+  assert.equal(open(new Date(2022, 10, 26)).theme, "goblin");
+  assert.equal(open(new Date(2022, 10, 27)).theme, "julkoftan");
+  assert.equal(open(new Date(2028, 11, 2)).theme, "goblin");
+  assert.equal(open(new Date(2028, 11, 3)).theme, "julkoftan");
+
+  // Fixed days, and a theme.json without seasons is as before.
+  const summer = {
+    default: "a",
+    themes: [
+      { id: "a", label: "A" },
+      { id: "b", label: "B", season: { from: "06-01", to: "08-31" } },
+    ],
+  };
+  assert.equal(themesHead(summer).head.includes("<script>"), true);
+  assert.deepEqual(
+    themesHead({
+      default: "a",
+      themes: [
+        { id: "a", label: "A" },
+        { id: "b", label: "B" },
+      ],
+    }),
+    {
+      theme: "a",
+      head: '<meta name="nap-themes" content="a=A,b=B" />',
+    },
+  );
+  assert.deepEqual(themesHead({ default: "a", themes: [{ id: "a", label: "A" }] }), {
+    theme: "a",
+    head: "",
+  });
+  assert.throws(() => checkThemes({ ...file, default: "julkoftan" }), /cannot have a season/);
+  assert.throws(
+    () =>
+      checkThemes({
+        default: "a",
+        themes: [
+          { id: "a", label: "A" },
+          { id: "b", label: "B", season: { from: "12-1", to: "01-13" } },
+        ],
+      }),
+    /use "advent" or MM-DD/,
+  );
 });
