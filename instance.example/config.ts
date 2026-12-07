@@ -9,6 +9,8 @@ export const napConfig: NapConfig = {
   // Also set `content` in production.ts.
   // contentDomain: "exampleusercontent.com",
   orgName: "Example",
+  // What the browser tab and the Nap bar call this deployment. Defaults to "Nap".
+  // name: "Example",
   defaultAccess: "private",
   admin: "the Nap admin",
   // Native apps: { app, ios: { teamId, appStoreId, bundleId, profileName } }, or null to turn

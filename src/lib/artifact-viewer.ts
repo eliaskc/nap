@@ -1,4 +1,5 @@
 import { meResponse, peopleResponse } from "~/lib/welcome";
+import { NAP_NAME } from "~/nap.config";
 import { Effect } from "effect";
 import { handleSiteCommentsRequest } from "~/lib/comments";
 import { ensureProfile, getIdentity, objectKey, type Identity } from "~/lib/nap-server";
@@ -583,7 +584,7 @@ function statusPage(status: number, title: string, message: string, place: NapPl
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${text(title)} · Nap</title>
+<title>${text(title)} · ${text(NAP_NAME)}</title>
 <style>
   :root { color-scheme: light dark; }
   body { display: grid; min-height: 100vh; margin: 0; place-items: center; font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -593,7 +594,7 @@ function statusPage(status: number, title: string, message: string, place: NapPl
   a { color: inherit; }
 </style>
 </head>
-<body><main><h1>${text(title)}</h1><p>${text(message)}</p><a href="${text(dashboard)}">Go to Nap</a></main></body>
+<body><main><h1>${text(title)}</h1><p>${text(message)}</p><a href="${text(dashboard)}">Go to ${text(NAP_NAME)}</a></main></body>
 </html>`,
     {
       status,

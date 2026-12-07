@@ -23,7 +23,7 @@ import {
   type Shape,
 } from "~/lib/looks";
 import { cn } from "~/lib/utils";
-import { napConfig } from "~/nap.config";
+import { NAP_NAME, napConfig } from "~/nap.config";
 
 /**
  * /welcome?next=<url> — where Nap sends people who have not picked a name yet (and where they
@@ -34,7 +34,7 @@ import { napConfig } from "~/nap.config";
 export const Route = createFileRoute("/welcome")({
   validateSearch: (search: Record<string, unknown>): { next?: string } =>
     typeof search.next === "string" ? { next: search.next } : {},
-  head: () => ({ meta: [{ title: "What should we call you? · Nap" }] }),
+  head: () => ({ meta: [{ title: `What should we call you? · ${NAP_NAME}` }] }),
   component: Welcome,
 });
 

@@ -8,7 +8,7 @@ import { NotFound } from "~/components/NotFound";
 import appCss from "~/styles/app.css?url";
 import { iconUrl } from "~/lib/icons";
 import { seo } from "~/utils/seo";
-import { napConfig } from "~/nap.config";
+import { NAP_NAME, napConfig } from "~/nap.config";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -16,7 +16,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       ...seo({
-        title: "Nap",
+        title: NAP_NAME,
         description: `Drag, drop, and share naps: internal pages and tools at ${napConfig.orgName}.`,
       }),
     ],

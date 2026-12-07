@@ -2,6 +2,7 @@ import { Switch } from "@base-ui/react/switch";
 import { createFileRoute } from "@tanstack/react-router";
 import { ArrowLeftIcon, BellIcon } from "lucide-react";
 import * as React from "react";
+import { NAP_NAME } from "~/nap.config";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Skeleton } from "~/components/ui/skeleton";
 
@@ -10,7 +11,7 @@ import { Skeleton } from "~/components/ui/skeleton";
  * that mutes them, so people can turn them back on.
  */
 export const Route = createFileRoute("/settings")({
-  head: () => ({ meta: [{ title: "Settings · Nap" }] }),
+  head: () => ({ meta: [{ title: `Settings · ${NAP_NAME}` }] }),
   component: SettingsPage,
 });
 
@@ -81,7 +82,7 @@ function SettingsPage() {
           className="inline-flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeftIcon className="size-4" />
-          Back to Nap
+          Back to {NAP_NAME}
         </a>
         <Card>
           <CardHeader>

@@ -27,6 +27,11 @@ export type NapConfig = {
   /** Who "everyone" means in the UI and agent docs: the people Cloudflare Access lets in. */
   orgName: string;
   /**
+   * What this deployment calls itself where people see it: the browser tab, "Back to …" links, and
+   * the home button in the Nap bar. Defaults to "Nap".
+   */
+  name?: string;
+  /**
    * Who can see a new artifact or site until its owner changes it: "private" (only the owner) or
    * "everyone" (everyone Access lets in). Updates keep the access the owner chose.
    */
@@ -179,4 +184,7 @@ export type NapConfig = {
   examples?: Array<{ kind: "site" | "artifact" | "app"; text: string }>;
 };
 
-export { napConfig } from "./instance/config.ts";
+import { napConfig } from "./instance/config.ts";
+export { napConfig };
+/** The deployment's name as people see it (napConfig.name), "Nap" unless the instance sets one. */
+export const NAP_NAME = napConfig.name?.trim() || "Nap";

@@ -1,5 +1,6 @@
 import type { VisitorRequestState } from "~/lib/access-requests";
 import type { Visibility } from "~/lib/site-access";
+import { NAP_NAME } from "~/nap.config";
 
 /**
  * The page someone gets when they open a site or artifact that is not shared with them. It says
@@ -67,7 +68,7 @@ export function noAccessPage(options: {
   const account = options.viewerEmail
     ? `<p class="account">Signed in as <strong>${text(options.viewerEmail)}</strong>${
         options.signOutUrl ? ` · <a href="${attr(options.signOutUrl)}">Use another account</a>` : ""
-      } · <a href="${attr(options.dashboardUrl)}">Nap</a></p>`
+      } · <a href="${attr(options.dashboardUrl)}">${text(NAP_NAME)}</a></p>`
     : "";
 
   return `<!doctype html>

@@ -5,6 +5,7 @@ import { Database } from "~/server/database";
 import { failText } from "~/server/http";
 import { inBackground } from "~/server/platform";
 import { randomString, sha256Hex } from "~/server/tokens";
+import { NAP_NAME } from "~/nap.config";
 
 /**
  * Sessions on the hosts of naps that have one (kind "site"): <name>.<content>.
@@ -343,5 +344,5 @@ function originHost(origin: string) {
 }
 
 function signInPage(rootOrigin: string) {
-  return `<!doctype html><meta charset="utf-8"><title>Nap</title><script>parent.postMessage({type:"nap:host:signin"},${JSON.stringify(rootOrigin)})</script>`;
+  return `<!doctype html><meta charset="utf-8"><title>${NAP_NAME.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</title><script>parent.postMessage({type:"nap:host:signin"},${JSON.stringify(rootOrigin)})</script>`;
 }

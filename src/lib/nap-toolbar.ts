@@ -1,4 +1,5 @@
 import { iconUrl } from "~/lib/icons";
+import { NAP_NAME } from "~/nap.config";
 import { SHARE_WIDGET_VERSION } from "~/lib/share-widget";
 
 /**
@@ -75,7 +76,7 @@ export function toolbarPage(options: {
     }`;
   const header = `
     <header>
-      <a class="home" href="${attr(options.dashboardUrl)}" title="Nap" aria-label="Go to Nap">
+      <a class="home" href="${attr(options.dashboardUrl)}" title="${attr(NAP_NAME)}" aria-label="${attr(`Go to ${NAP_NAME}`)}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
       </a>
       <h1 title="${attr(`${title} · ${owner} · updated ${formatDate(options.updatedAt)}`)}">
