@@ -1,6 +1,10 @@
 // Read-only cloud inspection. This script never creates or updates resources.
 import { mkdir, writeFile } from "node:fs/promises";
-import { production as expected } from "../../infra/production.ts";
+import {
+  contentAccess,
+  production as expected,
+  productionSettings,
+} from "../../infra/production.ts";
 import { napConfig } from "../../nap.config.ts";
 import { cloudflareAuth } from "./auth.ts";
 process.env.CI ??= "true";
@@ -75,8 +79,14 @@ const dns = [...rootDns, ...wildcardDns].filter((r) => ["A", "AAAA", "CNAME"].in
 if (dns.length !== 2 || dns.some((r) => !r.proxied))
   throw new Error("Expected one proxied DNS record for each Nap hostname");
 const napHosts = [root, `*.${root}`, `${root}/*`, `*.${root}/*`];
+// The naps' hosts have an application of their own that lets them through (contentAccess). Without
+// a separate content domain it holds *.<root>/*, so it is not the human application.
+const content = contentAccess(productionSettings());
+const isContentApp = (a) => content && a.name === content.name && a.domain === content.domain;
 const humanApps = apps.filter(
-  (a) => napHosts.includes(a.domain) || a.destinations?.some((d) => napHosts.includes(d.uri)),
+  (a) =>
+    !isContentApp(a) &&
+    (napHosts.includes(a.domain) || a.destinations?.some((d) => napHosts.includes(d.uri))),
 );
 if (humanApps.length !== 1)
   throw new Error(
