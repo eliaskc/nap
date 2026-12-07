@@ -205,13 +205,16 @@
   transition-duration: var(--press-duration, 150ms), var(--press-duration, 150ms), var(--press-duration, 150ms),
     var(--press-duration, 150ms), var(--press-duration, 150ms), 160ms;
   transition-timing-function: var(--ease-out-soft);
+  /* The pressed element, or press on a part inside a control (Segmented scales its label). Not
+     every child of anything :active: a list's container is :active too while one of its items
+     is pressed, and that shrank the item's siblings. */
   &:active,
-  :active > & {
+  :is(button, a, label, [role="button"], [role="radio"], [role="tab"]):active > & {
     scale: var(--press-scale, 0.97);
   }
   @media (prefers-reduced-motion: reduce) {
     &:active,
-    :active > & {
+    :is(button, a, label, [role="button"], [role="radio"], [role="tab"]):active > & {
       scale: none;
     }
   }
