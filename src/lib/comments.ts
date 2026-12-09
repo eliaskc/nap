@@ -1,5 +1,6 @@
 import { Effect, Predicate } from "effect";
 import { ensureProfile, getIdentity } from "~/lib/nap-server";
+import { siteManifest } from "~/lib/site-manifest";
 import { findViewableNap } from "~/lib/site-serving";
 import { Database } from "~/server/database";
 import {
@@ -65,12 +66,22 @@ export const handleSiteCommentsRequest = Effect.fn("handleSiteCommentsRequest")(
   if (access.status !== "allowed" || access.nap.kind !== "artifact") {
     return yield* failNoStore(404, "Not found");
   }
+  if (!(yield* commentsAreOn(slug, access.nap.currentVersion))) {
+    return yield* failNoStore(404, COMMENTS_OFF, { code: "comments_off" });
+  }
   if (request.method !== "GET") {
     // Other origins cannot send a JSON body without a preflight, which Nap never answers.
     yield* requireSameSite(request);
     yield* ensureProfile(identity);
   }
   return yield* handleComments(slug, { email: identity.email }, request, rest);
+});
+
+export const COMMENTS_OFF = "Comments are off for this nap";
+
+/** Whether the nap's live version keeps Nap's comments on (`"comments": false` in nap.json). */
+export const commentsAreOn = Effect.fnUntraced(function* (slug: string, version: string) {
+  return (yield* siteManifest(slug, version)).comments;
 });
 
 export const handleComments = Effect.fn("handleComments")(function* (

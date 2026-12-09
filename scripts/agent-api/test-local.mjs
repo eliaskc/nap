@@ -1014,6 +1014,47 @@ try {
     "naps on their own host have no comments",
   );
 
+  // "comments": false in nap.json: no comments in the bar or the frame, and the API refuses.
+  const quiet = new FormData();
+  quiet.append("files", new Blob(["<h1>quiet</h1>"], { type: "text/html" }), "index.html");
+  quiet.append("files", new Blob(['{"comments":false}'], { type: "application/json" }), "nap.json");
+  const quietVersion = await fetch(`http://127.0.0.1:${PORT}/_nap/api/naps/${id}/versions`, {
+    method: "POST",
+    headers: bearer(token),
+    body: quiet,
+  });
+  assert.equal(quietVersion.status, 200, await quietVersion.clone().text());
+  // People without a name go to the welcome page first.
+  const otherNamed = await call("/api/me", {
+    method: "PATCH",
+    headers: { ...as(OTHER), "content-type": "application/json" },
+    body: JSON.stringify({ displayName: "Other" }),
+  });
+  assert.equal(otherNamed.status, 200, otherNamed.text);
+  const quietPage = await call(`/${id}`, {
+    headers: { ...as(OTHER), "sec-fetch-dest": "document" },
+  });
+  assert.equal(quietPage.status, 200, quietPage.text);
+  assert.doesNotMatch(quietPage.text, /data-nap-comments/, "the bar has no comments");
+  const quietFrame = quietPage.text.match(/data-src="(\/_nap\/frame\/[A-Za-z0-9_-]+)\/"/)?.[1];
+  assert.ok(quietFrame, quietPage.text);
+  const quietHtml = await call(`${quietFrame}/`);
+  assert.match(quietHtml.text, /quiet/);
+  assert.match(quietHtml.text, /nap:location/, "the frame script stays");
+  assert.doesNotMatch(quietHtml.text, /comments-frame\.js/, "no comments script in the frame");
+  for (const [path, headers] of [
+    [comments, as(OTHER)],
+    [agentComments, bearer(token)],
+  ]) {
+    const refused = await call(path, { headers });
+    assert.equal(refused.status, 404, refused.text);
+    assert.equal(refused.json.code, "comments_off");
+  }
+  assert.equal((await postJson(agentComments, { body: "x" }, bearer(token))).status, 404);
+  // Publishing without it turns them back on.
+  assert.equal((await html(`/_nap/api/naps/${id}/versions`, token, "<h1>v3</h1>")).status, 200);
+  assert.equal((await call(comments, { headers: as(OTHER) })).status, 200, "comments are back");
+
   // Dashboard uploads record their source too.
   const upload = new FormData();
   upload.append("files", new Blob(["<h1>other</h1>"], { type: "text/html" }), "index.html");

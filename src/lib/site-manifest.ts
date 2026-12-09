@@ -34,6 +34,11 @@ export type SiteManifest = {
    * send the headers that make the framed nap cross-origin isolated, where browsers allow it.
    */
   crossOriginIsolated: boolean;
+  /**
+   * "comments": false turns Nap's comments off for a nap in the frame: no comments in the Nap
+   * bar, no comments script in its pages, and the comments API answers 404. On by default.
+   */
+  comments: boolean;
 };
 
 const EMPTY: SiteManifest = {
@@ -42,6 +47,7 @@ const EMPTY: SiteManifest = {
   data: { allow: {} },
   servers: [],
   crossOriginIsolated: false,
+  comments: true,
 };
 
 /** Manifests per site version. Versions are immutable, so an entry never goes stale. */
@@ -71,6 +77,7 @@ export function parseManifest(value: unknown): SiteManifest {
     data?: unknown;
     servers?: unknown;
     crossOriginIsolated?: unknown;
+    comments?: unknown;
   };
   const fetch = Array.isArray(raw.fetch)
     ? raw.fetch
@@ -85,6 +92,7 @@ export function parseManifest(value: unknown): SiteManifest {
     data: { allow: parseDataAllow(raw.data) },
     servers: parseServers(raw.servers),
     crossOriginIsolated: raw.crossOriginIsolated === true,
+    comments: raw.comments !== false,
   };
 }
 

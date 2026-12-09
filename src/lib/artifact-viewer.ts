@@ -221,6 +221,7 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
   );
 
   const { nap, isOwner } = access;
+  const comments = (yield* siteManifest(slug, nap.currentVersion)).comments;
   return toolbarPage({
     title: nap.title,
     owner: nap.ownerName || nap.createdByEmail,
@@ -232,7 +233,7 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
     artifact: {
       sandbox: FRAME_SANDBOX,
       base,
-      commentsPath: `${base}/_nap/comments`,
+      commentsPath: comments ? `${base}/_nap/comments` : undefined,
       versionsPath: `${base}/_nap/versions`,
       bar: Boolean(nap.toolbar),
       theme: chosenTheme(request),
@@ -478,19 +479,28 @@ export const handleFrameRequest = Effect.fn("handleFrameRequest")(function* (req
   if (!/charset=/i.test(contentType)) {
     response.headers.set("content-type", "text/html; charset=utf-8");
   }
-  return rewriteArtifactHtml(response, prefix, url.origin);
+  // "comments": false in the live version's nap.json: no comments script in its pages.
+  const comments = (yield* siteManifest(frame.slug, access.nap.currentVersion)).comments;
+  return rewriteArtifactHtml(response, prefix, url.origin, comments);
 });
 
 /**
  * Root paths such as `/app.js` would leave the frame's folder. Point src, href, action, and poster
  * attributes below it. Script-built URLs are not changed: artifacts should use relative paths.
- * Adds the frame script (frameScript) and the comments script (src/comments/frame.ts) before
- * everything else in the page.
+ * Adds the frame script (frameScript) and, unless the nap's nap.json turns comments off, the
+ * comments script (src/comments/frame.ts) before everything else in the page.
  */
-function rewriteArtifactHtml(response: Response, prefix: string, viewerOrigin: string) {
+function rewriteArtifactHtml(
+  response: Response,
+  prefix: string,
+  viewerOrigin: string,
+  comments: boolean,
+) {
   const script =
     `<script>${frameScript(prefix, viewerOrigin, { memoryStorage: true, inlineIcons: false })}</script>` +
-    `<script src="${prefix}/_nap/comments-frame.js" data-viewer="${viewerOrigin}" data-prefix="${prefix}" defer></script>`;
+    (comments
+      ? `<script src="${prefix}/_nap/comments-frame.js" data-viewer="${viewerOrigin}" data-prefix="${prefix}" defer></script>`
+      : "");
   let injected = false;
   const rootPath = (name: string) => ({
     element(element: Element) {

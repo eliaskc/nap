@@ -23,6 +23,7 @@ test("nap.json: spa only when true, and only valid fetch hosts", () => {
     data: none,
     servers: [],
     crossOriginIsolated: false,
+    comments: true,
   });
   assert.deepEqual(parseManifest({ spa: "yes", crossOriginIsolated: "yes" }), {
     fetch: [],
@@ -30,8 +31,21 @@ test("nap.json: spa only when true, and only valid fetch hosts", () => {
     data: none,
     servers: [],
     crossOriginIsolated: false,
+    comments: true,
   });
   assert.equal(parseManifest({ crossOriginIsolated: true }).crossOriginIsolated, true);
+});
+
+test("nap.json: comments stay on unless it says false", () => {
+  assert.equal(parseManifest(null).comments, true);
+  assert.equal(parseManifest({}).comments, true);
+  assert.equal(parseManifest({ comments: "no" }).comments, true);
+  assert.equal(parseManifest({ comments: 0 }).comments, true);
+  assert.equal(parseManifest({ comments: false }).comments, false);
+});
+
+test("nap.json: fetch hosts", () => {
+  const none = { allow: {} };
   assert.deepEqual(
     parseManifest({ spa: true, fetch: [" API.example.com ", "*.x.org", "bad", 3] }),
     {
@@ -40,6 +54,7 @@ test("nap.json: spa only when true, and only valid fetch hosts", () => {
       data: none,
       servers: [],
       crossOriginIsolated: false,
+      comments: true,
     },
   );
   assert.equal(

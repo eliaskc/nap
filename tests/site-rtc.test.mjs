@@ -183,6 +183,7 @@ test("nap.json is read once per version, and a broken file means the defaults", 
     data,
     servers: [],
     crossOriginIsolated: false,
+    comments: true,
   });
   assert.deepEqual(await read("a"), {
     spa: true,
@@ -190,6 +191,7 @@ test("nap.json is read once per version, and a broken file means the defaults", 
     data,
     servers: [],
     crossOriginIsolated: false,
+    comments: true,
   });
   assert.equal(reads, 1);
   assert.deepEqual(await read("b"), {
@@ -198,6 +200,7 @@ test("nap.json is read once per version, and a broken file means the defaults", 
     data,
     servers: [],
     crossOriginIsolated: false,
+    comments: true,
   });
   assert.deepEqual(await read("c"), {
     spa: false,
@@ -205,5 +208,6 @@ test("nap.json is read once per version, and a broken file means the defaults", 
     data,
     servers: [],
     crossOriginIsolated: false,
+    comments: true,
   });
 });

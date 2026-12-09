@@ -12,7 +12,7 @@ import {
   startDeviceLogin,
   type AgentIdentity,
 } from "~/lib/agent-auth";
-import { handleComments } from "~/lib/comments";
+import { COMMENTS_OFF, commentsAreOn, handleComments } from "~/lib/comments";
 import { handleCreateDraft } from "~/lib/drafts";
 import {
   commitDirectUpload,
@@ -442,6 +442,9 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
   if (rest === "/comments" || rest.startsWith("/comments/")) {
     if (nap.kind !== "artifact") {
       return yield* failNoStore(404, "Naps on their own host have no comments");
+    }
+    if (!(yield* commentsAreOn(nap.slug, nap.currentVersion))) {
+      return yield* failNoStore(404, COMMENTS_OFF, { code: "comments_off" });
     }
     return yield* handleComments(
       nap.slug,

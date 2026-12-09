@@ -45,6 +45,7 @@ Never print the token or put it in a project. In a sandbox that cannot write the
 - `GET /_nap/api/naps/<id>/comments?status=open`: each with its quote (selected text), body, author, and replies. Read them when the user asks you to address feedback.
 - `POST .../comments` with `{"body":"...","quote":"exact text","path":"/"}`; leave out quote for the whole page. `POST .../comments/<comment id>/replies` with `{"body":"..."}`.
 - `PATCH .../comments/<comment id>` with `{"resolved":true}`. After publishing a fix, reply with what you changed, then resolve. Never resolve only because you read it.
+- A nap whose live version has `{ "comments": false }` in `nap.json` has no comments: these calls answer 404 with code `comments_off` (`sites` topic). Naps on their own host have none either.
 
 ## Limits
 
