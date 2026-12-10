@@ -153,6 +153,22 @@ export const SlackHookAccess = Cloudflare.Access.Application(
   }),
 ).pipe(RemovalPolicy.retain());
 
+// Everything else on the root: people sign in through Access. The Worker checks the JWT Access
+// adds to each request against this application's audience (NAP_ACCESS_AUD), so it never has to
+// trust the email header alone.
+export const HumanAccess = Cloudflare.Access.Application(
+  "HumanAccess",
+  Effect.gen(function* () {
+    const settings = productionSettings();
+    return {
+      ...settings.humanAccess!,
+      policies: settings.accessPolicies?.length
+        ? settings.accessPolicies.map((id, index) => ({ id, precedence: index + 1 }))
+        : [yield* People],
+    };
+  }),
+).pipe(RemovalPolicy.retain());
+
 export const DraftLimiter = Cloudflare.RateLimit("DRAFT_LIMITER", {
   namespaceId: 1001,
   simple: { limit: 20, period: 60 },
@@ -307,6 +323,11 @@ export class NapWorker extends Cloudflare.Website.Vite<NapWorker>()(
         NAP_CONTENT_DOMAIN: production
           ? CONTENT_DOMAIN
           : (yield* local("NAP_CONTENT_DOMAIN")) || CONTENT_DOMAIN,
+        // Production checks the Access JWT on every root path Access protects
+        // (src/lib/access-jwt.ts). Local stages have none: the Worker trusts the headers there,
+        // and x-nap-dev-email works.
+        NAP_ACCESS_ISSUER: production ? productionSettings().accessIssuer : "",
+        NAP_ACCESS_AUD: production ? (yield* HumanAccess).aud : "",
         NAP_R2_ACCOUNT_ID: production
           ? productionSettings().accountId
           : yield* local("NAP_R2_ACCOUNT_ID"),
@@ -387,12 +408,7 @@ export default Alchemy.Stack(
           comment: record.comment,
         }).pipe(RemovalPolicy.retain());
       }
-      const humanAccess = yield* Cloudflare.Access.Application("HumanAccess", {
-        ...settings.humanAccess!,
-        policies: settings.accessPolicies?.length
-          ? settings.accessPolicies.map((id, index) => ({ id, precedence: index + 1 }))
-          : [yield* People],
-      }).pipe(RemovalPolicy.retain());
+      const humanAccess = yield* HumanAccess;
       // A separate content domain: its records, and (on the Worker) its routes. Its zone stays
       // unmanaged, like the root's.
       if (SEPARATE_CONTENT_DOMAIN) {

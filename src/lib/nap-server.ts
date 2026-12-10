@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { Effect } from "effect";
 import { napTypeOf, type NapType } from "~/lib/nap-types";
 import { Database } from "~/server/database";
@@ -44,11 +45,17 @@ export type SiteRecord = {
   visitedAt: string | null;
 };
 
+/**
+ * Who sent the request: the email Access proved (checked against its JWT in production, by
+ * checkRootAccess in src/worker.ts) or a nap host's session. Local stages, which have no Access,
+ * also take x-nap-dev-email and fall back to a test person; production never does.
+ */
 export function getIdentity(request?: Request): Identity {
+  const local = !(env as { NAP_ACCESS_AUD?: string }).NAP_ACCESS_AUD;
   const email =
     request?.headers.get("cf-access-authenticated-user-email") ??
-    request?.headers.get("x-nap-dev-email") ??
-    "elias@example.test";
+    (local ? (request?.headers.get("x-nap-dev-email") ?? "elias@example.test") : null);
+  if (!email) throw new Error("No identity on this request: it did not come through Access.");
 
   const name = request?.headers.get("cf-access-authenticated-user-name") ?? prettifyEmail(email);
   return { email, name };

@@ -1,4 +1,5 @@
 import { Context, Effect } from "effect";
+import type { AccessCheck } from "~/lib/access-jwt";
 
 /**
  * Small services for the Worker's platform: settings from the environment, the rate limiter, and
@@ -45,6 +46,11 @@ export class Settings extends Context.Service<
      * deployment has a separate content domain (napConfig.contentDomain).
      */
     readonly contentDomain: string;
+    /**
+     * Cloudflare Access on the root: the team's issuer and the application's audience, to check
+     * the JWT Access adds. Null on local stages, where the identity headers are trusted.
+     */
+    readonly access: AccessCheck | null;
     /** Direct uploads: presigned R2 URLs. Null when R2 signing is not set up. */
     readonly r2: R2Credentials | null;
     /** Apps: the App Store Connect team key. Null when it is not set up. */
@@ -69,6 +75,8 @@ export class Settings extends Context.Service<
 export type SettingsEnv = {
   NAP_ROOT_DOMAIN?: string;
   NAP_CONTENT_DOMAIN?: string;
+  NAP_ACCESS_ISSUER?: string;
+  NAP_ACCESS_AUD?: string;
   NAP_R2_ACCOUNT_ID?: string;
   NAP_R2_BUCKET?: string;
   NAP_R2_ACCESS_KEY_ID?: string;
@@ -97,6 +105,8 @@ export function settingsFromEnv(
   const text = (value: unknown) => (value ? String(value) : "");
   const root = (text(env.NAP_ROOT_DOMAIN) || rootDomain).toLowerCase();
   const content = (text(env.NAP_CONTENT_DOMAIN) || contentDomain || root).toLowerCase();
+  const accessIssuer = text(env.NAP_ACCESS_ISSUER).replace(/\/+$/, "");
+  const accessAudience = text(env.NAP_ACCESS_AUD);
   const accountId = text(env.NAP_R2_ACCOUNT_ID);
   const bucket = text(env.NAP_R2_BUCKET);
   const accessKeyId = text(env.NAP_R2_ACCESS_KEY_ID);
@@ -115,6 +125,8 @@ export function settingsFromEnv(
   return Settings.of({
     rootDomain: root,
     contentDomain: content,
+    access:
+      accessIssuer && accessAudience ? { issuer: accessIssuer, audience: accessAudience } : null,
     r2:
       accountId && bucket && accessKeyId && secretAccessKey
         ? { accountId, bucket, accessKeyId, secretAccessKey }

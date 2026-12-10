@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { withoutIdentity } from "~/lib/access-jwt";
 import { artifactPath } from "~/lib/nap-urls";
 import { findViewableNap } from "~/lib/site-serving";
 import { Database } from "~/server/database";
@@ -50,14 +51,6 @@ export const HOST_SESSION_HOURS = 12;
 const ENTRY_MINUTES = 2;
 const TOKEN = /^[A-Za-z0-9_-]{32,64}$/;
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
-
-/** Headers that say who someone is. On content hosts only the session does. */
-const IDENTITY_HEADERS = [
-  "cf-access-authenticated-user-email",
-  "cf-access-authenticated-user-name",
-  "cf-access-jwt-assertion",
-  "x-nap-dev-email",
-];
 
 /** A one-time token that opens a session on the nap's host, for the page at <root>/<name>. */
 export const mintHostEntry = Effect.fn("mintHostEntry")(function* (slug: string, email: string) {
@@ -188,13 +181,6 @@ function isOwnPath(path: string) {
 }
 
 /** The request without any header that says who someone is. */
-export function withoutIdentity(request: Request) {
-  if (!IDENTITY_HEADERS.some((name) => request.headers.has(name))) return request;
-  const headers = new Headers(request.headers);
-  for (const name of IDENTITY_HEADERS) headers.delete(name);
-  return new Request(request, { headers });
-}
-
 /** Valid sessions this isolate saw lately, so a page's files do not each cost a D1 read. */
 const recent = new Map<string, { slug: string; email: string; until: number }>();
 const RECENT_MS = 60_000;
@@ -247,6 +233,7 @@ export const gateContentHost = Effect.fn("gateContentHost")(function* (
   slug: string,
   rootOrigin: string,
 ) {
+  // On content hosts only the session says who someone is.
   const request = withoutIdentity(incoming);
   const url = new URL(request.url);
   const origin = request.headers.get("origin");

@@ -319,9 +319,14 @@ someone who has used Nap, and the previous owner stays invited.
 | `artifacts.<root>`                        | old artifact links, redirected                                                             |
 | anything deeper                           | not found                                                                                  |
 
-On the root, the Worker trusts the email header Access sets and does not check
-the JWT itself, so the root relies on every non-bypassed path being behind
-Access. On a nap's host, Access lets everything through and the Worker checks
+On the root in production, the Worker checks the JWT Access adds to every
+request it lets through (`Cf-Access-Jwt-Assertion`, against the team's
+issuer and the audience of the `HumanAccess` application) and takes the
+email from it, so a path ever left outside Access cannot be used to claim to
+be someone (`src/lib/access-jwt.ts`). Requests without a valid token, or with
+one that names no person (a service token), get a 403. The bypassed paths
+lose every identity header. Local stages have no Access: there the Worker
+trusts the headers, and `x-nap-dev-email` picks who you are. On a nap's host, Access lets everything through and the Worker checks
 its own session before anything else (`src/lib/host-sessions.ts`):
 
 1. Nap's page at `<root>/<name>` (behind Access) holds a one-time entry token
@@ -641,8 +646,14 @@ application in `alchemy.run.ts`, and the Worker checks a credential itself:
 | `/_nap/hooks/slack` | `SlackHookAccess`     | Slack's signature; only with Slack access requests or share notifications on |
 
 Code on these paths must never call `getIdentity()` or `ensureProfile()`.
-The Access headers are not set there, and a token must not keep its owner
-active.
+The Worker strips the identity headers there (in production `getIdentity()`
+throws without them), and a token must not keep its owner active. A new
+bypassed path must also be added to `bypassesAccess` in `src/worker.ts`, or
+the JWT check refuses it.
+
+Cloudflare's Security Center reports each of these applications as
+"Overprovisioned Access Policies" (a Bypass policy for Everyone). That is
+expected; archive the insight.
 
 ## Versions
 

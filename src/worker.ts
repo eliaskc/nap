@@ -36,7 +36,8 @@ import { redirectFromOldHost } from "~/lib/content-domain";
 import { gateContentHost, handleHostEnter } from "~/lib/host-sessions";
 import { serveShareWidget } from "~/lib/share-widget";
 import { meResponse, peopleResponse, welcomeRedirect } from "~/lib/welcome";
-import { failNoStore } from "~/server/http";
+import { failNoStore, failText } from "~/server/http";
+import { type AccessCheck, verifiedAccessRequest, withoutIdentity } from "~/lib/access-jwt";
 import { inBackground, Settings } from "~/server/platform";
 import { respond, type NapEnv } from "~/server/runtime";
 
@@ -57,6 +58,35 @@ const siteData = (hostSlug: string, request: Request, path: string) => {
   });
 };
 
+/** The root's paths that Access lets through, where the Worker checks a credential of its own. */
+function bypassesAccess(pathname: string) {
+  return (
+    pathname === "/_nap/api" ||
+    pathname.startsWith("/_nap/api/") ||
+    isFramePath(pathname) ||
+    pathname === "/_nap/hooks/slack"
+  );
+}
+
+/**
+ * The root in production: Access protects every path but the bypassed ones, and adds its JWT to
+ * each request. Checking it means a path ever left outside Access cannot be used to claim to be
+ * someone with the email header. Bypassed paths lose every identity header.
+ */
+const checkRootAccess = Effect.fn("checkRootAccess")(function* (
+  request: Request,
+  access: AccessCheck,
+) {
+  if (bypassesAccess(new URL(request.url).pathname)) return withoutIdentity(request);
+  const verified = yield* Effect.promise(() => verifiedAccessRequest(request, access));
+  if (!verified) {
+    return yield* failText(403, "Sign in through Cloudflare Access.", {
+      "cache-control": "no-store",
+    });
+  }
+  return verified;
+});
+
 /**
  * Routes a request by host and path. Everything else goes to the TanStack app.
  *
@@ -75,7 +105,7 @@ const routeRequest = Effect.fn("routeRequest")(function* (
   env: Env,
   ctx: ExecutionContext,
 ) {
-  const { rootDomain, contentDomain } = yield* Settings;
+  const { rootDomain, contentDomain, access } = yield* Settings;
   const host = incoming.headers.get("host") ?? "";
   const target = resolveHost(host, rootDomain, contentDomain);
   const incomingUrl = new URL(incoming.url);
@@ -102,7 +132,9 @@ const routeRequest = Effect.fn("routeRequest")(function* (
   const request =
     target.type === "site" && !isLocal
       ? yield* gateContentHost(incoming, target.slug, dashboardOrigin)
-      : incoming;
+      : target.type === "dashboard" && !isLocal && access
+        ? yield* checkRootAccess(incoming, access)
+        : incoming;
   const url = new URL(request.url);
   /** People without a name go to the welcome page first. */
   const welcome = () => welcomeRedirect(request, dashboardOrigin, isLocal);
