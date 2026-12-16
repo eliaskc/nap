@@ -122,7 +122,7 @@ export function toolbarPage(options: {
   main:fullscreen { background: #000; }
   #nap-theme-slot select:hover { background: var(--nap-hover); }
   main { position: relative; display: flex; flex: 1; min-height: 0; }
-  iframe { flex: 1; width: 100%; min-width: 0; border: 0; background: #fff; }
+  iframe { flex: 1; width: 100%; min-width: 0; border: 0; background: var(--nap-bg); }
   @media (max-width: 480px) { h1 .owner { display: none; } }
   @media print { header { display: none; } }
 </style>
