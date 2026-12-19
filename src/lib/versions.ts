@@ -1,3 +1,4 @@
+import { publishActivity } from "~/lib/sleep";
 import { Effect, Predicate } from "effect";
 import {
   canViewSite,
@@ -139,7 +140,7 @@ export const restoreVersion = Effect.fn("restoreVersion")(function* (
   const updated = yield* db.run(
     `UPDATE sites
      SET current_version = ?, updated_by_email = ?,
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         ${publishActivity("?2")}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
      WHERE slug = ? AND current_version = ? AND management_type = 'direct' AND ${editPermission("?2")}`,
     versionId,
     email,

@@ -9,6 +9,7 @@ import {
   HistoryIcon,
   LinkIcon,
   ShapesIcon,
+  SunIcon,
   Trash2Icon,
   UserRoundPenIcon,
   UsersIcon,
@@ -68,6 +69,7 @@ import { napConfig } from "~/nap.config";
 
 /** What every layout can do with an item. The dialogs live in <DashboardActions>. */
 export type Actions = {
+  wake: (site: Site) => void;
   open: (item: Item) => void;
   copyLink: (item: Item) => void;
   history: (site: Site) => void;
@@ -333,6 +335,11 @@ export function DashboardActions({
   }
 
   const actions: Actions = {
+    wake: async (site) => {
+      const response = await fetch(`/${site.slug}/_nap/wake`, { method: "POST" });
+      if (!response.ok) setUploadError("Could not wake this nap");
+      await refresh(true);
+    },
     open: (item) => {
       if (item.kind === "app") window.location.hash = "app";
       else window.open(item.url, "_blank", "noopener,noreferrer");
@@ -620,6 +627,12 @@ export function ItemMenu({
         </ContextMenuGroup>
         <ContextMenuSeparator />
         <ContextMenuGroup>
+          {site?.asleep && site.canWake && (
+            <ContextMenuItem onClick={() => actions.wake(site)}>
+              <SunIcon data-icon="inline-start" />
+              Wake it up
+            </ContextMenuItem>
+          )}
           <ContextMenuItem onClick={() => actions.open(item)}>
             <ArrowUpRightIcon data-icon="inline-start" />
             Open

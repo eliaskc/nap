@@ -505,7 +505,11 @@ assert.ok(CHROME, "Google Chrome not found: set CHROME_PATH");
 let nap;
 let browser;
 try {
-  nap = await startLocalNap({ port: PORT, label: "frame" });
+  nap = await startLocalNap({
+    port: PORT,
+    label: "frame",
+    vars: { VITE_NAP_TEST_WAKE: "viewers" },
+  });
   const token = await signIn();
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const context = await browser.newContext();
@@ -517,6 +521,47 @@ try {
     return route.continue({ headers: { ...request.headers(), "x-nap-dev-email": OWNER } });
   });
   await sharing(context, token);
+  const id = await publish(token, "title=Monthly+report&access=private", UNTHEMED);
+  const page = await context.newPage();
+  const age = () =>
+    nap.sql("UPDATE sites SET last_active_at = '2024-01-02T00:00:00.000Z' WHERE slug = ?", id);
+  await age();
+  await page.goto(`http://localhost:${PORT}/${id}`);
+  const wake = page.getByRole("button", { name: "Wake it up" });
+  await wake.waitFor({ timeout: 5000 });
+  assert.equal(napFrame(page), undefined);
+  const dir = process.env.ASLEEP_UI_DIR;
+  if (dir) {
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const colorScheme of ["dark", "light"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: `${dir}/asleep-${width}-${colorScheme}.png` });
+      }
+    }
+  }
+  await wake.click();
+  await until(
+    async () => (await napFrame(page)?.locator("h1").textContent()) === "Own look",
+    "awake frame",
+  );
+  await page.goto("about:blank");
+  await age();
+  await page.goto(`http://localhost:${PORT}/`);
+  const row = page.getByRole("button", { name: "Open Monthly report" });
+  await row.waitFor();
+  await page
+    .getByText(/Asleep/)
+    .first()
+    .waitFor();
+  if (dir) await page.screenshot({ path: `${dir}/dashboard.png`, animations: "disabled" });
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Wake it up" }).click();
+  await page
+    .getByText(/Asleep/)
+    .first()
+    .waitFor({ state: "hidden" });
+  await page.close();
   await themes(context, token);
   await seasons(context, token);
   await slides(context, token);

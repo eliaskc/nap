@@ -120,7 +120,7 @@ try {
   nap = await startLocalNap({
     port: PORT,
     label: "content",
-    vars: { NAP_CONTENT_DOMAIN: CONTENT },
+    vars: { VITE_NAP_TEST_WAKE: "viewers", NAP_CONTENT_DOMAIN: CONTENT },
   });
   const ownerToken = await signIn(OWNER);
   await signIn(OTHER);
@@ -147,8 +147,17 @@ try {
   const framed = await call("/_nap/api/naps?name=framed&access=everyone", {
     method: "POST",
     host: ROOT,
-    headers: { "content-type": "text/html", ...bearer(ownerToken) },
-    body: "<title>Framed</title><h1>framed</h1>",
+    headers: { "content-type": "multipart/form-data; boundary=nap-test", ...bearer(ownerToken) },
+    body:
+      [
+        ["index.html", "<title>Framed</title><h1>framed</h1>"],
+        ["nap.json", JSON.stringify({ data: { allow: { hosted: ["shared"] } } })],
+      ]
+        .map(
+          ([name, value]) =>
+            `--nap-test\r\nContent-Disposition: form-data; name="files"; filename="${name}"\r\n\r\n${value}\r\n`,
+        )
+        .join("") + "--nap-test--\r\n",
   });
   assert.equal(framed.status, 201, framed.text);
   assert.equal(framed.json.url, `https://${ROOT}/framed`);
@@ -412,6 +421,95 @@ try {
   assert.equal(frame.status, 200);
   assert.match(frame.text, /framed/);
 
+  // Age both kinds while the browser still has working credentials.
+  const idle = "2024-01-02T00:00:00.000Z";
+  const setTime = (slug, time) =>
+    nap.sql("UPDATE sites SET last_active_at=? WHERE slug=?", time, slug);
+  const stamp = async (slug) =>
+    (await nap.sql("SELECT last_active_at, woken_at, woken_by_email FROM sites WHERE slug=?", slug))
+      .results[0];
+  const socket = (path) =>
+    upgrade(path, { host: hostedHost, headers: { cookie, origin: hostedOrigin } });
+  const active = async (slug, request) => {
+    const earlier = new Date(Date.now() - 4 * 3600000).toISOString();
+    await setTime(slug, earlier);
+    await request();
+    const now = (await stamp(slug)).last_active_at;
+    assert.ok(now > earlier, String(request));
+    await request();
+    assert.equal((await stamp(slug)).last_active_at, now, "throttled");
+  };
+  await active("framed", () => viewer(OTHER, "/framed"));
+  await active("framed", () => call(frameSrc, { host: ROOT }));
+  await active("hosted", () => content("/", { headers: frameLoad }));
+  await active("hosted", () =>
+    content("/_nap/files", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "hello",
+    }),
+  );
+  for (const path of ["data/scores", "rtc", "fetch?url=https://example.org"])
+    await active("hosted", () => content(`/_nap/${path}`));
+  for (const path of ["live", "channel/lobby"])
+    await active("hosted", () => socket(`/_nap/${path}`));
+  await active("framed", async () =>
+    assert.equal((await content("/_nap/data/@framed/shared")).status, 200),
+  );
+  await setTime("framed", idle);
+  assert.match((await viewer(OTHER, "/framed")).text, /Wake it up/);
+  for (const path of [
+    "",
+    `_nap/version/${framed.json.version}/index.html`,
+    "_nap/data/scores",
+    "_nap/files",
+    "_nap/rtc",
+    "_nap/fetch",
+    "_nap/ext/echo",
+    "_nap/me",
+  ]) {
+    assert.equal((await call(frameSrc + path, { host: ROOT })).status, 404, path);
+  }
+  for (const path of ["live", "channel/lobby"])
+    assert.equal(await upgrade(frameSrc + "_nap/" + path, { host: ROOT }), 404, path);
+  assert.equal((await content("/_nap/data/@framed/shared")).status, 404);
+  const wake = (site) =>
+    call("/framed/_nap/wake", {
+      host: ROOT,
+      method: "POST",
+      headers: { ...rootSession(OTHER), "sec-fetch-site": site },
+    });
+  assert.equal(
+    (await call("/framed/_nap/wake", { host: ROOT, headers: rootSession(OTHER) })).status,
+    405,
+  );
+  assert.equal((await wake("same-site")).status, 403);
+  assert.equal((await wake("cross-site")).status, 403);
+  assert.equal((await stamp("framed")).last_active_at, idle);
+  assert.equal((await wake("same-origin")).status, 204);
+  const woke = await stamp("framed");
+  assert.equal(woke.woken_by_email, OTHER);
+  assert.equal(woke.woken_at, woke.last_active_at);
+  const entry = (await viewer(OTHER)).entry;
+  await setTime("hosted", idle);
+  assert.equal((await enter(entry)).status, 403);
+  assert.match((await viewer(OTHER)).text, /Wake it up/);
+  assert.equal((await content("/", { headers: frameLoad })).status, 302);
+  for (const path of [
+    "data/scores",
+    "files",
+    "rtc",
+    "notify",
+    "me",
+    "people",
+    "data/@framed/shared",
+  ])
+    assert.equal((await content("/_nap/" + path)).status, 404, path);
+  assert.equal((await content("/_nap/fetch?url=https://example.org")).status, 403);
+  for (const path of ["live", "channel/lobby"])
+    assert.equal(await socket("/_nap/" + path), 404, path);
+  assert.equal((await stamp("hosted")).last_active_at, idle);
+
   // A rename: the old name redirects, and sessions on the old host end.
   const renamed = await call("/api/sites/hosted", {
     method: "PATCH",
@@ -420,6 +518,7 @@ try {
     body: JSON.stringify({ title: "Hosted", slug: "hosted-two" }),
   });
   assert.equal(renamed.status, 200, renamed.text);
+  assert.equal((await stamp("hosted-two")).last_active_at, idle, "renaming does not wake it");
   const left = await nap.sql("SELECT count(*) AS n FROM host_sessions WHERE site_slug = 'hosted'");
   assert.equal(left.results[0].n, 0, "the old host's sessions ended");
   const oldName = await call("/hosted/x?y=1", { host: ROOT, headers: rootSession(OTHER) });

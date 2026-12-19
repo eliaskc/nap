@@ -1,3 +1,4 @@
+import { publishActivity } from "~/lib/sleep";
 import { Effect, Predicate } from "effect";
 import { DEFAULT_ACCESS } from "~/lib/deployment-text";
 import type { AgentIdentity } from "~/lib/agent-auth";
@@ -547,7 +548,7 @@ export const claimDraft = Effect.fn("claimDraft")(function* (
       const updated = yield* db.run(
         `UPDATE sites
          SET title = COALESCE(?, title), type = COALESCE(?, type), updated_by_email = ?, current_version = ?,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             ${publishActivity("?3")}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE slug = ? AND current_version = ? AND management_type = 'direct'
            AND created_by_email = ? AND ${editPermission("?3")}`,
         isSameEmail(existing.createdByEmail, identity.email) ? title : null,
@@ -568,8 +569,8 @@ export const claimDraft = Effect.fn("claimDraft")(function* (
         sql(
           // Private and unlisted. Naps in the frame get the Nap bar; on their own host it is off.
           `INSERT INTO sites (slug, kind, type, title, created_by_email, updated_by_email,
-                              current_version, sort_order, theme_json, visibility, listed, toolbar)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'private', 0, ?)`,
+                              last_active_at, current_version, sort_order, theme_json, visibility, listed, toolbar)
+           VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?, 'private', 0, ?)`,
           target,
           kind,
           type ?? DEFAULT_NAP_TYPE,

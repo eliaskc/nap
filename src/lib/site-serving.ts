@@ -1,3 +1,4 @@
+import { asleep, lastActive, recordActivity } from "~/lib/sleep";
 import { Effect } from "effect";
 import { getIdentity, objectKey } from "~/lib/nap-server";
 import { frameScript } from "~/lib/frame-script";
@@ -24,10 +25,12 @@ export type ServedNap = {
   ownerName: string | null;
   updatedAt: string;
   toolbar: number;
+  lastActiveAt: string;
 };
 
 export type NapAccess =
   | { status: "missing" }
+  | { status: "asleep"; nap: ServedNap }
   | { status: "denied"; nap: ServedNap }
   | { status: "allowed"; nap: ServedNap; isOwner: boolean };
 
@@ -40,7 +43,7 @@ export const findViewableNap = Effect.fn("findViewableNap")(function* (
   const nap = yield* db.first<ServedNap>(
     `SELECT sites.slug, sites.kind, sites.type, sites.title, sites.current_version AS currentVersion,
             sites.visibility, sites.created_by_email AS createdByEmail,
-            sites.updated_at AS updatedAt, sites.toolbar, profiles.display_name AS ownerName
+            ${lastActive} AS lastActiveAt, sites.updated_at AS updatedAt, sites.toolbar, profiles.display_name AS ownerName
      FROM sites LEFT JOIN profiles ON profiles.email = sites.created_by_email
      WHERE sites.slug = ?`,
     slug,
@@ -49,6 +52,7 @@ export const findViewableNap = Effect.fn("findViewableNap")(function* (
 
   const isOwner = isSameEmail(nap.createdByEmail, email);
   const allowed = yield* canViewSite(nap, email);
+  if (allowed && asleep(nap.lastActiveAt)) return { status: "asleep", nap };
   return allowed ? { status: "allowed", nap, isOwner } : { status: "denied", nap };
 });
 
@@ -91,6 +95,7 @@ export const serveUploadedSite = Effect.fn("serveUploadedSite")(function* (
     return yield* failText(404, "Nap not found");
   }
 
+  if (access.status === "asleep") return toArtifact(slug);
   if (access.nap.kind === "artifact") return toArtifact(slug);
   if (access.status === "denied") {
     if (!wantsHtml(request)) return yield* failText(403, "You do not have access to this nap");
@@ -114,6 +119,7 @@ export const serveUploadedSite = Effect.fn("serveUploadedSite")(function* (
     );
   }
   const { nap } = access;
+  yield* recordActivity(slug, nap.lastActiveAt);
   const normalizedPath = normalizeRequestPath(path);
   if (isPageVisit(request, normalizedPath)) yield* recordVisit(identity.email, nap);
 

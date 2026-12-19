@@ -79,7 +79,28 @@ export function noAccessPage(options: {
 <meta name="robots" content="noindex">
 <noscript><meta http-equiv="refresh" content="30"></noscript>
 <title>No access · Nap</title>
-<style>
+${pageStyle}
+</head>
+<body>
+<main>
+  <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+  <h1>${text(title)}</h1>
+  <p class="lead">${text(lead)}</p>
+  <div class="nap">
+    <div class="avatar" aria-hidden="true">${text(owner.charAt(0))}</div>
+    <div><strong>${text(options.title)}</strong><span>${text(owner)}${
+      options.ownerName ? ` · ${text(options.ownerEmail)}` : ""
+    }</span></div>
+  </div>
+  ${body}
+  ${account}
+</main>
+<script src="/_nap/access.js?v=${ACCESS_SCRIPT_VERSION}" data-status="${attr(`${options.accessPath}/status`)}" data-state="${attr(request.state)}" defer></script>
+</body>
+</html>`;
+}
+
+const pageStyle = `<style>
   :root { color-scheme: light dark; --bg: #fafafa; --card: #fff; --fg: #18181b; --muted: #71717a; --line: #e4e4e7; --soft: #f4f4f5; --primary: #18181b; --on-primary: #fafafa; --ok: #16a34a; }
   @media (prefers-color-scheme: dark) { :root { --bg: #111113; --card: #18181b; --fg: #fafafa; --muted: #a1a1aa; --line: #2e2e33; --soft: #27272a; --primary: #fafafa; --on-primary: #18181b; --ok: #4ade80; } }
   * { box-sizing: border-box; }
@@ -106,25 +127,44 @@ export function noAccessPage(options: {
   .account { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
   .account strong { color: var(--fg); font-weight: 500; }
   .account a { color: inherit; }
-</style>
-</head>
-<body>
-<main>
-  <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
-  <h1>${text(title)}</h1>
-  <p class="lead">${text(lead)}</p>
-  <div class="nap">
-    <div class="avatar" aria-hidden="true">${text(owner.charAt(0))}</div>
-    <div><strong>${text(options.title)}</strong><span>${text(owner)}${
-      options.ownerName ? ` · ${text(options.ownerEmail)}` : ""
-    }</span></div>
-  </div>
-  ${body}
-  ${account}
-</main>
-<script src="/_nap/access.js?v=${ACCESS_SCRIPT_VERSION}" data-status="${attr(`${options.accessPath}/status`)}" data-state="${attr(request.state)}" defer></script>
-</body>
-</html>`;
+</style>`;
+
+export function asleepPage(
+  nap: { title: string; lastActiveAt: string; createdByEmail: string; ownerName: string | null },
+  days: number,
+  canWake: boolean,
+) {
+  const date = new Date(nap.lastActiveAt).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  const owner = nap.ownerName ? `${nap.ownerName} (${nap.createdByEmail})` : nap.createdByEmail;
+  return new Response(
+    `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${text(nap.title)} · Asleep</title>
+${pageStyle}
+<style>main { min-width: 0; overflow-wrap: anywhere; } .how { margin-top: 16px; } .lead { text-wrap: balance; } button { height: 44px; }</style>
+</head><body><main>
+  <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20.9 13.35A9 9 0 0 1 10.65 3.1a9 9 0 1 0 10.25 10.25Z"/></svg></div>
+  <h1>${text(nap.title)}</h1>
+  <p class="lead">It fell asleep after ${days} ${days === 1 ? "day" : "days"} without use.<br>Last used on ${date}.</p>
+  ${canWake ? `<form method="post"><button type="submit" name="wake" value="1">Wake it up</button></form>` : `<p class="how">Ask the owner, ${text(owner)}, to wake it up.</p>`}
+</main></body></html>`,
+    {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "content-security-policy":
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      },
+    },
+  );
 }
 
 /** Headers for the page: HTML, never cached, only Nap's own script, never framed. */

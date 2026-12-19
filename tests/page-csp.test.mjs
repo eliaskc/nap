@@ -17,7 +17,7 @@ registerHooks({
 globalThis.__NAP_ICON_VERSION__ = "test";
 
 const { toolbarPage } = await import("../src/lib/nap-toolbar.ts");
-const { noAccessPage, noAccessHeaders } = await import("../src/lib/no-access-page.ts");
+const { asleepPage, noAccessPage, noAccessHeaders } = await import("../src/lib/no-access-page.ts");
 
 const ORIGIN = "https://nap.test";
 const EVIL = `${ORIGIN}/_nap/frame/x/evil.js`;
@@ -189,4 +189,25 @@ test("no-access page's script-src allows only /_nap/access.js", async () => {
   assert.ok(csp.includes("base-uri 'none'"));
   assert.ok(csp.includes("form-action 'self'"));
   assert.ok(!allowed(csp, `${ORIGIN}/_nap/viewer.js`));
+});
+
+test("the wake page escapes names and permits only a same-origin form, with no script", async () => {
+  const nap = {
+    title: "</title><script>bad()</script>",
+    ownerName: "<b>Owner</b>",
+    createdByEmail: "owner@example.com",
+    lastActiveAt: "2024-01-02T00:00:00.000Z",
+  };
+  for (const canWake of [false, true]) {
+    const page = asleepPage(nap, 1, canWake);
+    const csp = header(page, "content-security-policy");
+    assert.deepEqual(sources(csp, "default-src"), ["'none'"]);
+    assert.deepEqual(sources(csp, "script-src"), []);
+    assert.deepEqual(sources(csp, "frame-ancestors"), ["'none'"]);
+    assert.deepEqual(sources(csp, "form-action"), ["'self'"]);
+    const html = await page.text();
+    assert.doesNotMatch(html, /<script|<b>/);
+    assert.equal(html.includes('<form method="post">'), canWake);
+    assert.equal(html.includes(nap.createdByEmail), !canWake);
+  }
 });

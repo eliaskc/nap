@@ -58,6 +58,8 @@ type ServerStub = {
 export type ServerEnv = { LOADER?: WorkerLoader; SITES?: R2Bucket };
 
 export type ServerIo = {
+  /** A server may keep ticking after the last page request. Its own ticks never count as use. */
+  awake(slug: string): Promise<boolean>;
   /** The people connected now, oldest first. */
   peers(): Array<ServerPeer>;
   /** Sends what the server sent. */
@@ -218,7 +220,11 @@ export class ChannelServerRunner {
 
   /** One call into the server. Sends its messages and reports its error. */
   private async call(work: (server: ServerStub) => Promise<CallResult>, report = true) {
-    if (!this.stub) return null;
+    if (!this.stub || !this.code) return null;
+    if (!(await this.io.awake(this.code.slug))) {
+      this.stop();
+      return null;
+    }
     let result: CallResult;
     try {
       result = await work(this.stub);

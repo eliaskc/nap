@@ -500,7 +500,7 @@ export function createVoiceEngine(
       const others = new Set(
         room.peers.filter((peer) => !peer.self && inCall(peer)).map((peer) => peer.id),
       );
-      for (const peerId of [...links.keys()]) if (!others.has(peerId)) unlink(peerId);
+      for (const peerId of links.keys()) if (!others.has(peerId)) unlink(peerId);
       for (const peerId of others) link(peerId);
     }
     changed();
@@ -517,7 +517,7 @@ export function createVoiceEngine(
     const wasInCall = status === "joined";
     status = "idle";
     joining = null;
-    for (const peerId of [...links.keys()]) unlink(peerId);
+    for (const peerId of links.keys()) unlink(peerId);
     unwatchLevel("self");
     if (mic) stopTracks(mic);
     mic = null;

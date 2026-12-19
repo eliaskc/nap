@@ -18,6 +18,11 @@ and the naps.
 This README covers the architecture, the security model, and operations. For
 UI behaviour, limits, and endpoint details, read the code.
 
+In `instance/config.ts`, `sleep: {}` stops serving naps after 30 days without use.
+Any viewer can wake one. Set `sleep: { days: 60, wake: "editors" }` to change the
+interval and limit waking to owners and editors. Omit `sleep` or set `days: 0`
+to disable it. Publishing or restoring a version wakes a nap. Nothing is deleted.
+
 ## Development
 
 Use pnpm, Bun for Alchemy, and Node 24+ for the tests.

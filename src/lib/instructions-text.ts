@@ -1,5 +1,5 @@
 import { fillDeploymentText } from "./deployment-text.ts";
-import type { NapConfig } from "../../nap.config.ts";
+import { idleDays, type NapConfig } from "../../nap.config.ts";
 
 /** Topics that only some deployments have, by the setting that turns them on. */
 export const OPTIONAL_TOPICS: Record<string, (config: NapConfig) => boolean> = {
@@ -22,6 +22,7 @@ export function renderInstructions(
   extensionTopics: ReadonlyArray<{ name: string; summary: string; api?: boolean }> = [],
 ) {
   const flags: Record<string, boolean> = {
+    sleep: idleDays(config.sleep) > 0,
     apps: Boolean(config.apps),
     notifications: config.notifications === true,
     channelServers: config.channelServers === true,
@@ -50,5 +51,7 @@ export function renderInstructions(
   return fillDeploymentText(withTopics.replace(/\n{3,}/g, "\n\n"), {
     ...config,
     rootDomain,
-  }).replaceAll("{{napApp}}", config.apps?.app ?? "");
+  })
+    .replaceAll("{{sleepDays}}", String(idleDays(config.sleep)))
+    .replaceAll("{{napApp}}", config.apps?.app ?? "");
 }

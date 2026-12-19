@@ -11,6 +11,7 @@ export const napConfig: NapConfig = {
   orgName: "Example",
   // What the browser tab and the Nap bar call this deployment. Defaults to "Nap".
   // name: "Example",
+  sleep: {}, // 30 days, any viewer can wake a nap. Omit to keep serving idle naps.
   defaultAccess: "private",
   admin: "the Nap admin",
   // Native apps: { app, ios: { teamId, appStoreId, bundleId, profileName } }, or null to turn

@@ -1,3 +1,4 @@
+import { asleep, lastActive } from "~/lib/sleep";
 import publishScript from "~/content/publish.mjs?raw";
 import skill from "../../skills/nap/SKILL.md?raw";
 import { Effect, Predicate } from "effect";
@@ -94,6 +95,7 @@ type NapRow = {
   currentVersion: string;
   visibility: Visibility;
   canEdit: number;
+  lastActiveAt: string;
   everyoneCanEdit: number;
   listed: number;
   toolbar: number;
@@ -103,7 +105,7 @@ type NapRow = {
   updatedAt: string;
 };
 
-const NAP_COLUMNS = `slug, kind, type, title, current_version AS currentVersion, visibility, listed, toolbar,
+const NAP_COLUMNS = `${lastActive} AS lastActiveAt, slug, kind, type, title, current_version AS currentVersion, visibility, listed, toolbar,
   source_repo AS sourceRepo, created_by_email AS createdByEmail,
   created_at AS createdAt, updated_at AS updatedAt, everyone_can_edit AS everyoneCanEdit, ${editPermission("?1")} AS canEdit`;
 
@@ -163,6 +165,7 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
   const napUrl = (nap: { slug: string; kind: NapKind }) => placeUrl(nap, place);
   const describe = (row: NapRow) => ({
     id: row.slug,
+    asleep: asleep(row.lastActiveAt),
     owner: row.createdByEmail,
     role: isSameEmail(row.createdByEmail, agent.email)
       ? "owner"
@@ -446,6 +449,7 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
   }
 
   if (rest === "/comments" || rest.startsWith("/comments/")) {
+    if (asleep(nap.lastActiveAt)) return yield* failNoStore(404, "Not found");
     if (nap.kind !== "artifact") {
       return yield* failNoStore(404, "Naps on their own host have no comments");
     }
@@ -696,6 +700,7 @@ function publishedBody(
 ) {
   return {
     id: nap.slug,
+    asleep: false,
     kind: nap.kind,
     ownHost: nap.kind === "site",
     type: nap.type,

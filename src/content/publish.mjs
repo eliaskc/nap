@@ -555,6 +555,7 @@ async function read(options) {
 
   if (!dir) {
     console.log(nap.title);
+    if (nap.asleep) console.log("Asleep. Publishing a version wakes it up.");
     console.log(`URL: ${nap.url}`);
     console.log(`Owner: ${nap.owner} (your role: ${nap.role})`);
     console.log(`Who can see it: ${nap.access}`);

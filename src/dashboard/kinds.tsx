@@ -5,6 +5,7 @@ import {
   GitBranchIcon,
   GlobeIcon,
   LockIcon,
+  MoonIcon,
   SmartphoneIcon,
   UsersIcon,
 } from "lucide-react";
@@ -228,6 +229,20 @@ function FakePage({ item }: { item: Item }) {
  * It fills its container, which sets the size (aspect 1.6).
  */
 export function Preview({ item, className }: { item: Item; className?: string }) {
+  if (item.site?.asleep)
+    return (
+      <div
+        className={cn(
+          "@container grid aspect-[1.6] place-items-center rounded-lg border bg-muted text-muted-foreground",
+          className,
+        )}
+      >
+        <span className="flex items-center gap-[3cqw] text-[9cqw]">
+          <MoonIcon className="size-[10cqw]" />
+          Asleep
+        </span>
+      </div>
+    );
   if (item.kind === "app") {
     const { hue } = itemColors(item);
     return (

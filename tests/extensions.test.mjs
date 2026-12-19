@@ -23,6 +23,8 @@ registerHooks({
     return next(specifier, context);
   },
 });
+const { napConfig } = await import("../nap.config.ts");
+napConfig.sleep = {};
 const { handleExtensionRequest, clientTypesWithExtensions, groupsOf } =
   await import("../src/lib/extensions.ts");
 const { respond } = await import("../src/server/runtime.ts");
@@ -358,4 +360,16 @@ test("client.js mounts each extension's client as nap.<name>, with a kit for its
 
   run("https://nap.test/_nap/frame/abc123/").demo.hello("x");
   assert.equal(requests.at(-1), "/_nap/frame/abc123/_nap/ext/demo/hello/x");
+});
+
+test("sleep: an extension counts as use and never runs for an idle nap", async () => {
+  const env = environment();
+  const stamp = env.DB.prepare("SELECT last_active_at FROM sites WHERE slug='board'");
+  const set = env.DB.prepare("UPDATE sites SET last_active_at=? WHERE slug='board'");
+  const yesterday = new Date(Date.now() - 86400000).toISOString();
+  await set.bind(yesterday).run();
+  assert.equal((await call(env, "board", "echo/x")).status, 200);
+  assert.ok((await stamp.first()).last_active_at > yesterday);
+  await set.bind("2024-01-01T00:00:00.000Z").run();
+  assert.equal((await call(env, "board", "broken")).status, 403);
 });

@@ -1,3 +1,4 @@
+import { asleep, lastActive, recordActivity } from "~/lib/sleep";
 import { Effect } from "effect";
 import { ensureProfile, getIdentity, type Identity } from "~/lib/nap-server";
 import { COLLECTION_PATTERN, SLUG_PATTERN, siteManifest } from "~/lib/site-manifest";
@@ -78,7 +79,9 @@ export const handleSiteDataRequest = Effect.fn("handleSiteDataRequest")(function
 ) {
   const { frameIdentity, from, onChange } = options;
   const identity = frameIdentity ?? getIdentity(request);
-  if (!SLUG_PATTERN.test(slug) || !(yield* canViewSite(slug, identity.email))) {
+  if (from && !(yield* canViewSite(from, identity.email))) return yield* fail(404, "Nap not found");
+  const site = SLUG_PATTERN.test(slug) && (yield* runtimeSite(slug, identity.email));
+  if (!site) {
     return yield* fail(404, "Nap not found");
   }
 
@@ -109,6 +112,7 @@ export const handleSiteDataRequest = Effect.fn("handleSiteDataRequest")(function
   }
 
   const db = yield* Database;
+  yield* recordActivity(slug, site.lastActiveAt);
   const where = { slug, collection };
   const committed = Effect.fnUntraced(function* (row: DocumentRow) {
     if (onChange) yield* onChange(collection, toChange(row));
@@ -496,10 +500,10 @@ export async function readLimited(
   return bytes;
 }
 
-export const canViewSite = Effect.fn("canViewSlug")(function* (slug: string, email: string) {
+const runtimeSite = Effect.fn("runtimeSite")(function* (slug: string, email: string) {
   const db = yield* Database;
-  const site = yield* db.first(
-    `SELECT 1
+  const site = yield* db.first<{ lastActiveAt: string }>(
+    `SELECT ${lastActive} AS lastActiveAt
        FROM sites
        LEFT JOIN site_viewers
          ON site_viewers.site_slug = sites.slug AND lower(site_viewers.email) = lower(?)
@@ -512,15 +516,27 @@ export const canViewSite = Effect.fn("canViewSlug")(function* (slug: string, ema
     slug,
     email,
   );
-  return Boolean(site);
+  return site && !asleep(site.lastActiveAt) ? site : null;
+});
+
+/** Page APIs share this gate. Agent inspection uses site-access instead. */
+export const canViewSite = Effect.fn("canViewSlug")(function* (slug: string, email: string) {
+  const site = yield* runtimeSite(slug, email);
+  if (!site) return false;
+  yield* recordActivity(slug, site.lastActiveAt);
+  return true;
 });
 
 /** Which of these people may view the site, lowercased. The same rule as canViewSite. */
-export const viewersAmong = Effect.fn("viewersAmong")(function* (slug: string, emails: string[]) {
+export const viewersAmong = Effect.fn("viewersAmong")(function* (
+  slug: string,
+  emails: string[],
+  sender?: string,
+) {
   if (emails.length === 0) return new Set<string>();
   const db = yield* Database;
-  const results = yield* db.all<{ email: string }>(
-    `SELECT lower(people.value) AS email
+  const results = yield* db.all<{ email: string; lastActiveAt: string }>(
+    `SELECT lower(people.value) AS email, ${lastActive} AS lastActiveAt
        FROM json_each(?2) AS people
        JOIN sites ON sites.slug = ?1
        LEFT JOIN site_viewers
@@ -531,5 +547,9 @@ export const viewersAmong = Effect.fn("viewersAmong")(function* (slug: string, e
     slug,
     JSON.stringify(emails),
   );
-  return new Set(results.map((row) => row.email));
+  if (results.length && asleep(results[0].lastActiveAt)) return new Set<string>();
+  const viewers = new Set(results.map((row) => row.email));
+  if (sender && viewers.has(sender.toLowerCase()))
+    yield* recordActivity(slug, results[0].lastActiveAt);
+  return viewers;
 });

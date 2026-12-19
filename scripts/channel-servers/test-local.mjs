@@ -115,7 +115,11 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let nap;
 try {
-  nap = await startLocalNap({ port: PORT, label: "channel-servers" });
+  nap = await startLocalNap({
+    port: PORT,
+    label: "channel-servers",
+    vars: { VITE_NAP_TEST_WAKE: "viewers" },
+  });
   await nap.sql("INSERT INTO profiles (email) VALUES (?), (?)", OWNER, OTHER);
   await nap.sql(
     `INSERT INTO sites (slug, kind, title, visibility, created_by_email, updated_by_email,

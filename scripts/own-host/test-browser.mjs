@@ -214,7 +214,7 @@ try {
   nap = await startLocalNap({
     port: PORT,
     label: "ownhost",
-    vars: { NAP_ROOT_DOMAIN: ROOT, NAP_CONTENT_DOMAIN: CONTENT },
+    vars: { VITE_NAP_TEST_WAKE: "viewers", NAP_ROOT_DOMAIN: ROOT, NAP_CONTENT_DOMAIN: CONTENT },
   });
   const token = await signIn();
   const hosted = await publish(token, "name=hosted&ownHost=true&access=everyone", HOSTED);
@@ -272,7 +272,10 @@ try {
   };
 
   // The nap at <root>/<name>, framed from its host, with a path, query, and hash.
+  await nap.sql("UPDATE sites SET last_active_at='2024-01-02T00:00:00.000Z' WHERE slug='hosted'");
   await page.goto(`https://${ROOT}/hosted/?x=1#top`);
+  assert.equal(frameOf("hosted"), undefined);
+  await page.getByRole("button", { name: "Wake it up" }).click({ timeout: 5000 });
   const first = await resultsIn("hosted");
   if (process.env.NAP_TEST_DEBUG) console.log(first, frameOf("hosted").url(), page.url());
   assert.equal(first.origin, `https://hosted.${CONTENT}`, "its own origin");

@@ -37,6 +37,12 @@ Everything you publish is a nap: "make me a nap", "I sent you a nap".
 - A deck of slides to present is a nap of type `slides` (`--type slides`): you write the slides, and Nap's slides shell shows and presents them. Read the `slides` topic before you make one.
 - Only a nap that needs one of these gets its own host (`--own-host`): localStorage or IndexedDB that lasts across reloads, cookies, service workers, client-side routing with real paths, root-absolute URLs that scripts build, or pointer lock. It is at `https://{{rootDomain}}/<name>` too, in a frame from its own origin. Read the `sites` topic first.
 
+<!-- if sleep -->
+
+Naps fall asleep after {{sleepDays}} days without use. The API marks them `asleep: true`; publishing a version wakes them up.
+
+<!-- /if -->
+
 ## Sign in and publish
 
 Use the publish script. It needs Node 20 or newer; without Node, read the `api` topic.

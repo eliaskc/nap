@@ -22,6 +22,9 @@ registerHooks({
     return next(specifier, context);
   },
 });
+const { napConfig, idleDays } = await import("../nap.config.ts");
+napConfig.sleep = {};
+const { asleep, sleepDays, recordActivity } = await import("../src/lib/sleep.ts");
 const {
   handleSiteDataRequest,
   siteDataTarget,
@@ -88,7 +91,7 @@ function client(env, { slug = "elo", email = OWNER } = {}) {
         ...(body ? { "content-type": "application/json" } : {}),
         ...headers,
       },
-      body: body ? JSON.stringify(body) : undefined,
+      ...(body ? { body: JSON.stringify(body) } : {}),
     });
     // The Worker passes the path without the query string.
     const target = siteDataTarget(slug, path.split("?")[0]);
@@ -615,4 +618,69 @@ test("the client: channels track peers, presence, messages, and the host", async
   assert.equal(world.status, "closed");
   assert.notEqual(nap.channel("world"), world, "a new object after leave");
   nap.channel("world").leave();
+});
+
+test("sleep: the latest of creation, loads, visits and versions wins at migration", () => {
+  const { sqlite } = database({ before: "0043_sleep.sql" });
+  sqlite.exec(`UPDATE sites SET created_at='2024-01-01T00:00:00.000Z';
+    INSERT INTO sites (slug,title,created_by_email,updated_by_email,current_version,sort_order,created_at)
+    SELECT 'visit',title,created_by_email,updated_by_email,current_version,3,created_at FROM sites WHERE slug='elo';
+    INSERT INTO sites (slug,title,created_by_email,updated_by_email,current_version,sort_order,created_at)
+    SELECT 'load',title,created_by_email,updated_by_email,current_version,4,created_at FROM sites WHERE slug='elo';
+    UPDATE sites SET last_viewed_at='2024-04-02T00:00:00.000Z' WHERE slug <> 'other';
+    INSERT INTO site_visits(email,site_slug,visited_at) VALUES ('${OWNER}','visit','2024-05-01T00:00:00.000Z'),('${OTHER}','visit','2024-02-01T00:00:00.000Z');
+    INSERT INTO versions(id,site_slug,uploaded_by_email,file_count,total_bytes,created_at) VALUES ('v1','elo','${OWNER}',1,10,'2024-05-03T00:00:00.000Z');`);
+  sqlite.exec(readFileSync("migrations/0043_sleep.sql", "utf8"));
+  const dates = sqlite
+    .prepare("SELECT last_active_at FROM sites ORDER BY slug")
+    .all()
+    .map((row) => row.last_active_at);
+  assert.deepEqual(
+    dates.map((date) => date.slice(0, 10)),
+    ["2024-05-03", "2024-04-02", "2024-01-01", "2024-05-01"],
+  );
+  assert.equal(sleepDays, 30);
+  assert.equal(idleDays(undefined), 0);
+  assert.equal(idleDays({ days: 0 }), 0);
+  assert.equal(idleDays({ days: 45 }), 45);
+  const now = Date.parse("2024-05-15T00:00:00Z");
+  assert.equal(dates.filter((date) => asleep(date, sleepDays, now)).length, 2);
+  assert.equal(asleep(dates[0], 12, now), false);
+  assert.equal(asleep(dates[0], 12, now + 1), true);
+  assert.equal(asleep(dates[2], 0, now), false);
+});
+
+test("cross-nap use needs two awake naps and a grant before it counts for the target", async () => {
+  const { sqlite, env } = database();
+  const read = client(env, { slug: "other" });
+  const old = "2024-01-01T00:00:00.000Z";
+  const yesterday = new Date(Date.now() - 86400000).toISOString();
+  const stamp = () =>
+    sqlite.prepare("SELECT last_active_at FROM sites WHERE slug='elo'").get().last_active_at;
+  sqlite.prepare("UPDATE sites SET last_active_at=?").run(yesterday);
+  assert.equal((await read("GET", "@elo/private")).status, 403);
+  assert.equal(stamp(), yesterday);
+  assert.equal((await read("GET", "@elo/scores")).status, 200);
+  assert.ok(stamp() > yesterday);
+  sqlite.prepare("UPDATE sites SET last_active_at=? WHERE slug='elo'").run(old);
+  assert.equal((await read("GET", "@elo/scores")).status, 404);
+  assert.equal(stamp(), old);
+  sqlite
+    .prepare("UPDATE sites SET last_active_at=CASE WHEN slug='elo' THEN ? ELSE ? END")
+    .run(yesterday, old);
+  assert.equal((await read("GET", "@elo/scores")).status, 404);
+  assert.equal(stamp(), yesterday);
+});
+
+test("concurrent requests with the same activity stamp write just once", async () => {
+  const { sqlite, env } = database();
+  const earlier = new Date(Date.now() - 86400000).toISOString();
+  sqlite.prepare("UPDATE sites SET last_active_at=? WHERE slug='elo'").run(earlier);
+  const changes = () => sqlite.prepare("SELECT total_changes() AS n").get().n;
+  const before = changes();
+  await Promise.all([
+    runNap(env, recordActivity("elo", earlier)),
+    runNap(env, recordActivity("elo", earlier)),
+  ]);
+  assert.equal(changes(), before + 1);
 });

@@ -6,7 +6,8 @@ import { handleSiteCommentsRequest } from "~/lib/comments";
 import { ensureProfile, getIdentity, objectKey, type Identity } from "~/lib/nap-server";
 import { chosenTheme, toolbarPage } from "~/lib/nap-toolbar";
 import { handleVisitorAccessRequest, visitorRequestState } from "~/lib/access-requests";
-import { noAccessHeaders, noAccessPage } from "~/lib/no-access-page";
+import { sleep, sleepDays, recordActivity, lastActive, asleep } from "~/lib/sleep";
+import { asleepPage, noAccessHeaders, noAccessPage } from "~/lib/no-access-page";
 import { findRedirect } from "~/lib/rekey";
 import type { ArtifactRoute } from "~/lib/artifact-routes";
 import {
@@ -37,6 +38,7 @@ import { Database } from "~/server/database";
 import {
   fail,
   failText,
+  fetchSite,
   json,
   noStore,
   readJsonObject,
@@ -111,6 +113,33 @@ export function isFramePath(pathname: string) {
   return pathname.startsWith(FRAME_PREFIX);
 }
 
+const wakeNap = Effect.fn("wakeNap")(function* (request: Request, { slug, rest }: ArtifactRoute) {
+  if (request.method !== "POST")
+    return yield* fail(405, "Method not allowed", {}, { allow: "POST" });
+  yield* requireSameSite(request);
+  if (fetchSite(request) !== "same-origin") return yield* fail(403, "Forbidden");
+  const { email } = getIdentity(request);
+  const access = yield* findViewableNap(slug, email);
+  if (access.status === "denied" || access.status === "missing")
+    return yield* fail(404, "Not found");
+  if (sleep?.wake === "editors" && !(yield* canEditSite(slug, email)))
+    return yield* fail(403, "Forbidden");
+  if (access.status === "asleep") {
+    const db = yield* Database;
+    yield* db.run(
+      `UPDATE sites SET last_active_at = ?1, woken_at = ?1, woken_by_email = ?2
+      WHERE slug = ?3 AND ${lastActive} = ?4`,
+      new Date().toISOString(),
+      email,
+      slug,
+      access.nap.lastActiveAt,
+    );
+  }
+  if (rest === "/_nap/wake") return new Response(null, { status: 204, headers: noStore });
+  const url = new URL(request.url);
+  return redirect(url.pathname + url.search, 303);
+});
+
 /** <root>/<slug>[/<path>] (see artifactRoute). Access protects this path. */
 export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
   request: Request,
@@ -120,6 +149,7 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
   const url = new URL(request.url);
   const { slug, rest, base } = route;
 
+  if (rest === "/_nap/wake") return yield* wakeNap(request, route);
   if (rest === "/_nap/access") return yield* handleSiteAccessRequest(slug, request);
   if (rest === "/_nap/access/request" || rest === "/_nap/access/status") {
     return yield* handleVisitorAccessRequest(
@@ -137,6 +167,14 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
   if (rest === "/_nap/frame") return yield* renewFrameToken(slug, request);
   if (rest === "/_nap/host") return yield* renewHostEntry(slug, request);
   if (rest.startsWith("/_nap/")) return yield* failText(404, "Not found");
+  // Posting to the page itself lets the browser keep its fragment through the 303.
+  if (
+    request.method === "POST" &&
+    request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded")
+  ) {
+    const form = yield* Effect.promise(() => request.formData().catch(() => null));
+    if (form?.get("wake") === "1") return yield* wakeNap(request, route);
+  }
   if (request.method !== "GET" && request.method !== "HEAD") {
     return yield* failText(405, "Method not allowed", { allow: "GET, HEAD" });
   }
@@ -148,6 +186,10 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
     const moved = yield* findRedirect(slug);
     if (moved) return redirect(`${artifactPath(moved)}${rest}${url.search}`);
     return statusPage(404, "Nap not found", "The link is wrong, or it was deleted.", place);
+  }
+  if (access.status === "asleep") {
+    const allowed = sleep?.wake !== "editors" || (yield* canEditSite(slug, identity.email));
+    return asleepPage(access.nap, sleepDays, allowed);
   }
   // A nap on its own host, locally: /s/<name>/ has it, in the tab.
   if (access.nap.kind === "site" && place.localOrigin) {
@@ -176,6 +218,7 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
 
   // The frame token is written with this person's email, which must have a profile.
   yield* ensureProfile(identity);
+  yield* recordActivity(slug, access.nap.lastActiveAt);
   yield* recordVisit(identity.email, access.nap);
 
   // A nap on its own host: the frame loads it from <name>.<content>, its own origin, with a
@@ -335,15 +378,16 @@ export const handleFrameRequest = Effect.fn("handleFrameRequest")(function* (req
     email: string;
     name: string | null;
     expiresAt: string;
+    lastActiveAt: string;
   }>(
-    `SELECT artifact_frames.site_slug AS slug, artifact_frames.email,
+    `SELECT ${lastActive} AS lastActiveAt, artifact_frames.site_slug AS slug, artifact_frames.email,
             profiles.display_name AS name, artifact_frames.expires_at AS expiresAt
-     FROM artifact_frames LEFT JOIN profiles ON profiles.email = artifact_frames.email
+     FROM artifact_frames JOIN sites ON sites.slug = artifact_frames.site_slug LEFT JOIN profiles ON profiles.email = artifact_frames.email
      WHERE artifact_frames.token_hash = ?
        AND artifact_frames.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
     yield* sha256Hex(token),
   );
-  if (!frame) {
+  if (!frame || asleep(frame.lastActiveAt)) {
     return withCors(
       new Response("This view has expired. Reload the page.", {
         status: 404,
@@ -454,6 +498,7 @@ export const handleFrameRequest = Effect.fn("handleFrameRequest")(function* (req
     return withCors(new Response("Not found", { status: 404 }));
   }
 
+  yield* recordActivity(frame.slug, access.nap.lastActiveAt);
   const normalizedPath = normalizeRequestPath(safeDecode(rest));
   let object: R2ObjectBody | null;
   if (previewVersion) {
@@ -545,7 +590,8 @@ function rewriteArtifactHtml(
 const handleArtifactVersionsRequest = Effect.fnUntraced(function* (slug: string, request: Request) {
   const identity = getIdentity(request);
   const access = yield* findViewableNap(slug, identity.email);
-  if (access.status !== "allowed") return yield* fail(404, "Not found");
+  if (access.status === "missing" || access.status === "denied")
+    return yield* fail(404, "Not found");
 
   if (request.method === "GET") {
     const db = yield* Database;

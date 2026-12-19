@@ -143,6 +143,8 @@ export type NapConfig = {
    * NAP_APNS_PRIVATE_KEY). Off when left out.
    */
   notifications?: boolean;
+  /** Stop serving idle naps. {} means 30 days and any viewer may wake them. Omit or set days to 0 to disable. */
+  sleep?: { days?: number; wake?: "viewers" | "editors" };
   /**
    * Channel servers: a site may name JavaScript in its nap.json that Nap runs for a channel, as
    * the authoritative host of a multiplayer game (src/lib/site-channel.ts). It runs in a Dynamic
@@ -186,5 +188,10 @@ export type NapConfig = {
 
 import { napConfig } from "./instance/config.ts";
 export { napConfig };
+
+export function idleDays(setting: NapConfig["sleep"]) {
+  return setting ? (setting.days ?? 30) : 0;
+}
+
 /** The deployment's name as people see it (napConfig.name), "Nap" unless the instance sets one. */
 export const NAP_NAME = napConfig.name?.trim() || "Nap";

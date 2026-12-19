@@ -1,4 +1,4 @@
-import { EyeIcon } from "lucide-react";
+import { EyeIcon, MoonIcon } from "lucide-react";
 import * as React from "react";
 import { ItemMenu, useActions } from "~/dashboard/actions";
 import { EmptyState, LoadingRows } from "~/dashboard/chrome";
@@ -41,6 +41,12 @@ function useDropTarget(item: Item) {
 function Meta({ item }: { item: Item }) {
   return (
     <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+      {item.site?.asleep && (
+        <span className="flex shrink-0 items-center gap-1">
+          <MoonIcon className="size-3" />
+          Asleep ·
+        </span>
+      )}
       <AccessIcon item={item} />
       <span className="truncate">
         {item.label}

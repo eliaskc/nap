@@ -75,6 +75,12 @@ export const rekeyNap = Effect.fn("rekeyNap")(function* (
       nap.type,
       nap.sourceRepo,
     ),
+    sql(
+      `UPDATE sites SET (last_active_at, woken_at, woken_by_email) =
+      (SELECT last_active_at, woken_at, woken_by_email FROM sites WHERE slug = ?) WHERE slug = ?`,
+      from,
+      to,
+    ),
     move("versions"),
     move("site_viewers"),
     move("access_requests"),

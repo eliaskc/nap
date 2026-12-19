@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { ensureProfile, getIdentity, type Identity } from "~/lib/nap-server";
+import { ACTIVITY_INTERVAL_HOURS, sleepDays } from "~/lib/sleep";
 import { presignGet } from "~/lib/r2-presign";
 import { canViewSite, readLimited } from "~/lib/site-data";
 import { SLUG_PATTERN } from "~/lib/site-manifest";
@@ -59,7 +60,7 @@ function readName(value: string | null) {
   } catch {}
   // No paths or control characters: only what a download would call it.
   name = name
-    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\p{Cc}/gu, "")
     .split(/[\\/]/)
     .pop()!
     .trim()
@@ -98,7 +99,7 @@ function fileHeaders(file: NapFile, object: R2Object) {
   const headers = new Headers({
     "content-type": file.type,
     "content-length": String(object.size),
-    "cache-control": "private, max-age=31536000, immutable",
+    "cache-control": sleepDays > 0 ? "private, no-cache" : "private, max-age=31536000, immutable",
     etag: object.httpEtag,
     "x-content-type-options": "nosniff",
     "content-security-policy": "sandbox",
@@ -208,7 +209,7 @@ export const handleSiteFilesRequest = Effect.fn("handleSiteFilesRequest")(functi
 
 /**
  * A URL anyone can fetch for an image file of a site, for a notification: presigned R2 that
- * works for 7 days. On a local stage without R2 signing, the local dev URL (no Access there);
+ * works for up to 7 days. On a local stage without R2 signing, the local dev URL (no Access there);
  * elsewhere without it, null. Fails with 400 when the id is not an image file of the site.
  */
 export const notificationImageUrl = Effect.fn("notificationImageUrl")(function* (
@@ -225,7 +226,15 @@ export const notificationImageUrl = Effect.fn("notificationImageUrl")(function* 
     return yield* fail(400, problem);
   }
   const { r2 } = yield* Settings;
-  if (r2) return yield* presignGet(r2, fileKey(slug, id), IMAGE_URL_SECONDS);
+  if (r2) {
+    // Sending counts as use. Even a throttled stamp must outlive the signed URL.
+    const seconds =
+      sleepDays > 0
+        ? Math.min(IMAGE_URL_SECONDS, (sleepDays * 24 - ACTIVITY_INTERVAL_HOURS) * 3600)
+        : IMAGE_URL_SECONDS;
+    if (seconds < 1) return null;
+    return yield* presignGet(r2, fileKey(slug, id), seconds);
+  }
   if (localOrigin) return `${localOrigin}/s/${slug}/_nap/files/${id}`;
   yield* Effect.logWarning("Notification image left out: R2 signing is not set up");
   return null;

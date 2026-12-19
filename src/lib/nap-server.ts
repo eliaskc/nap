@@ -1,3 +1,4 @@
+import { asleep, lastActive, sleep } from "~/lib/sleep";
 import { editPermission } from "~/lib/edit-permission";
 import { env } from "cloudflare:workers";
 import { Effect } from "effect";
@@ -39,6 +40,8 @@ export type SiteRecord = {
   editors: Array<string>;
   everyoneCanEdit: boolean;
   canEdit: boolean;
+  asleep: boolean;
+  canWake: boolean;
   /** Unused since every site shared with everyone shows on the dashboard. */
   listed: boolean;
   /** Framed under the Nap toolbar. */
@@ -129,6 +132,7 @@ export const listSites = Effect.fn("listSites")(function* (identity: Identity) {
     editors: string | null;
     everyoneCanEdit: number;
     canEdit: number;
+    lastActiveAt: string;
     visitedAt: string | null;
   }>(
     `WITH mine AS (
@@ -148,7 +152,7 @@ export const listSites = Effect.fn("listSites")(function* (identity: Identity) {
         sites.current_version AS currentVersion,
         sites.sort_order AS sortOrder,
         sites.theme_json AS themeJson,
-        sites.created_at AS createdAt,
+        ${lastActive} AS lastActiveAt, sites.created_at AS createdAt,
         sites.updated_at AS updatedAt,
         (SELECT count(*) FROM site_visits
          WHERE site_visits.site_slug = sites.slug
@@ -201,6 +205,8 @@ export const listSites = Effect.fn("listSites")(function* (identity: Identity) {
       editors: row.editors ? (JSON.parse(row.editors) as Array<string>) : [],
       everyoneCanEdit: Boolean(row.everyoneCanEdit),
       canEdit: Boolean(row.canEdit),
+      asleep: asleep(row.lastActiveAt),
+      canWake: sleep?.wake !== "editors" || Boolean(row.canEdit),
       viewerEmails: row.viewerEmails ? (JSON.parse(row.viewerEmails) as Array<string>) : [],
       listed: Boolean(row.listed),
       toolbar: Boolean(row.toolbar),

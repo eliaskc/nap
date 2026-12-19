@@ -10,7 +10,7 @@ import {
   type VapidKeys,
 } from "~/lib/push-crypto";
 import { googleToken } from "~/lib/google-auth";
-import { viewersAmong } from "~/lib/site-data";
+import { canViewSite, viewersAmong } from "~/lib/site-data";
 import { notificationImageUrl } from "~/lib/site-files";
 import { napConfig } from "~/nap.config";
 import { Database } from "~/server/database";
@@ -668,7 +668,10 @@ export const handleNotifyRequest = Effect.fn("handleNotifyRequest")(function* (
   options: { frame?: boolean; token?: boolean } = {},
 ) {
   // Whether this Nap sends notifications, so a page can leave out a button that would fail.
-  if (request.method === "GET") return json({ enabled: notificationsOn() }, { headers: noStore });
+  if (request.method === "GET") {
+    if (!(yield* canViewSite(slug, identity.email))) return yield* failNoStore(404, "Not found");
+    return json({ enabled: notificationsOn() }, { headers: noStore });
+  }
   if (request.method !== "POST") return yield* failNoStore(405, "Use GET or POST");
   if (!options.frame && !options.token && isCrossSite(request)) {
     return yield* failNoStore(403, "Forbidden");
@@ -679,8 +682,7 @@ export const handleNotifyRequest = Effect.fn("handleNotifyRequest")(function* (
     slug,
   );
   if (!site) return yield* failNoStore(404, "Not found");
-  const viewers = yield* viewersAmong(slug, [identity.email]);
-  if (!viewers.has(identity.email.toLowerCase())) return yield* failNoStore(403, "Forbidden");
+  if (!(yield* canViewSite(slug, identity.email))) return yield* failNoStore(403, "Forbidden");
   const body = yield* readJsonObject(request);
   const result = yield* sendNotification(
     { kind: "site", slug, title: site.title, napKind: site.kind, place },

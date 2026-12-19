@@ -33,6 +33,8 @@ export type Site = {
   editors: Array<string>;
   everyoneCanEdit: boolean;
   canEdit: boolean;
+  asleep: boolean;
+  canWake: boolean;
   listed: boolean;
   toolbar: boolean;
   invited: boolean;
@@ -268,7 +270,10 @@ export function useItemView(items: Array<Item>) {
       visited: (a, b) => (b.visitedAt ?? "").localeCompare(a.visitedAt ?? "") || byUpdated(a, b),
       name: (a, b) => a.title.localeCompare(b.title),
     };
-    return shown.sort(compare[sort]);
+    return shown.sort(
+      (a, b) =>
+        Number(Boolean(a.site?.asleep)) - Number(Boolean(b.site?.asleep)) || compare[sort](a, b),
+    );
   }, [items, filter, sort, kinds, dashboardsOnly]);
 
   const counts = React.useMemo(

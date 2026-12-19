@@ -1,3 +1,4 @@
+import { recordActivity } from "~/lib/sleep";
 import { Effect, Predicate } from "effect";
 import { ensureProfile, getIdentity } from "~/lib/nap-server";
 import { siteManifest } from "~/lib/site-manifest";
@@ -73,6 +74,7 @@ export const handleSiteCommentsRequest = Effect.fn("handleSiteCommentsRequest")(
     // Other origins cannot send a JSON body without a preflight, which Nap never answers.
     yield* requireSameSite(request);
     yield* ensureProfile(identity);
+    yield* recordActivity(slug, access.nap.lastActiveAt);
   }
   return yield* handleComments(slug, { email: identity.email }, request, rest);
 });

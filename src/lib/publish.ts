@@ -1,3 +1,4 @@
+import { publishActivity } from "~/lib/sleep";
 import { Effect } from "effect";
 import { DEFAULT_ACCESS } from "~/lib/deployment-text";
 import { objectKey, type Identity } from "~/lib/nap-server";
@@ -261,7 +262,7 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
       sql(
         `UPDATE sites
          SET title = COALESCE(?, title), type = COALESCE(?, type), updated_by_email = ?, current_version = ?,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             ${publishActivity("?3")}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE slug = ? AND current_version = ? AND management_type = 'direct'
            AND created_by_email = ? AND ${editPermission("?3")}`,
         isSameEmail(existing.createdByEmail, identity.email) ? title : null,
@@ -285,9 +286,9 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
       .batch([
         sql(
           `INSERT INTO sites (slug, kind, type, title, created_by_email, updated_by_email,
-                              current_version, sort_order, theme_json, visibility, listed, toolbar,
+                              last_active_at, current_version, sort_order, theme_json, visibility, listed, toolbar,
                               source_repo, everyone_can_edit)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?, ?, 0, ?, ?, ?)`,
           slug,
           kind,
           type,

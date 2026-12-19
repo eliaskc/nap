@@ -105,6 +105,7 @@ try {
     // Fake R2 credentials: the Worker signs direct upload URLs, and the test writes the files
     // to the local bucket itself, because there is no local S3 endpoint.
     vars: {
+      VITE_NAP_TEST_WAKE: "editors",
       NAP_R2_ACCOUNT_ID: "test-account",
       NAP_R2_BUCKET: "nap-sites-local",
       NAP_R2_ACCESS_KEY_ID: "test-key",
@@ -115,6 +116,7 @@ try {
   // Public: the instructions. Everything else needs a token, and Access headers do not count.
   const instructions = await call("/_nap/api/instructions");
   assert.equal(instructions.status, 200);
+  assert.match(instructions.text, /fall asleep after 30 days/);
   assert.match(instructions.headers["content-type"], /markdown/);
   assert.match(instructions.text, /publish\.mjs login/);
   for (const [, topic] of instructions.text.matchAll(/^- `([a-z]+)`:/gm)) {
@@ -841,6 +843,37 @@ try {
   await call(`/api/tokens/${directTokenId}`, { method: "DELETE", headers: as(OWNER) });
   assert.match((await call("/_nap/api/publish.mjs")).text, /node publish\.mjs login/);
 
+  const age = (slug) =>
+    nap.sql("UPDATE sites SET last_active_at='2024-01-02T00:00:00.000Z' WHERE slug=?", slug);
+  const wake = (slug, email) =>
+    call(`/${slug}/_nap/wake`, {
+      method: "POST",
+      headers: { ...as(email), "sec-fetch-site": "same-origin" },
+    });
+  await age(everyone.json.id);
+  const sleeping = await call(`/${everyone.json.id}`, { headers: as(OTHER) });
+  assert.match(sleeping.text, /Ask the owner/);
+  assert.ok(sleeping.text.includes(OWNER));
+  assert.doesNotMatch(sleeping.text, /<form/);
+  assert.equal((await wake(everyone.json.id, OTHER)).status, 403);
+  assert.equal((await wake(everyone.json.id, OWNER)).status, 204);
+  const deniedBefore = await call(`/${id}`, { headers: as(OTHER) });
+  await age(id);
+  assert.equal((await dashboardRow()).asleep, true);
+  const deniedAfter = await call(`/${id}`, { headers: as(OTHER) });
+  assert.equal(deniedAfter.status, 403);
+  assert.equal(deniedAfter.text, deniedBefore.text);
+  assert.equal((await wake(id, OTHER)).status, 404);
+  const ownerInfo = async () =>
+    (await call(`/_nap/api/naps/${id}`, { headers: bearer(token) })).json.nap;
+  assert.equal((await ownerInfo()).asleep, true);
+  for (const path of ["data/scores", "blobs", "rtc", "comments"]) {
+    assert.equal(
+      (await call(`/_nap/api/naps/${id}/${path}`, { headers: bearer(token) })).status,
+      404,
+      path,
+    );
+  }
   // Update, with a message.
   const update = await html(
     `/_nap/api/naps/${id}/versions?message=${encodeURIComponent("Fix the chart")}`,
@@ -851,6 +884,11 @@ try {
   assert.equal(update.json.created, false);
   assert.equal(update.json.previousVersion, v1);
   const v2 = update.json.version;
+  assert.equal((await ownerInfo()).asleep, false);
+  assert.equal(
+    (await nap.sql("SELECT woken_by_email FROM sites WHERE slug=?", id)).results[0].woken_by_email,
+    OWNER,
+  );
   assert.equal(
     (await html(`/_nap/api/naps/${id}/versions?expectedVersion=${v1}`, token, "x")).status,
     409,
@@ -870,6 +908,7 @@ try {
   assert.equal(multipart.status, 200, await multipart.clone().text());
   const v3 = (await multipart.json()).version;
 
+  await age(id);
   const history = await call(`/_nap/api/naps/${id}/versions`, { headers: bearer(token) });
   assert.equal(history.status, 200, history.text);
   const versions = history.json.versions;
@@ -906,6 +945,7 @@ try {
   });
   assert.equal(old.text, "<h1>v1</h1>");
 
+  assert.equal((await ownerInfo()).asleep, true);
   // Restore moves the live version. Nothing is copied.
   const restored = await postJson(`/_nap/api/naps/${id}/restore`, { version: v1 }, bearer(token));
   assert.equal(restored.status, 200, restored.text);
@@ -1160,6 +1200,11 @@ try {
     200,
   );
   assert.equal((await info()).canEdit, true);
+  await age(id);
+  assert.equal((await dashboardRow(OTHER)).asleep, true);
+  assert.equal((await dashboardRow(OTHER)).canWake, true);
+  assert.equal((await wake(id, OTHER)).status, 204);
+  assert.equal((await info()).asleep, false);
   for (const [suffix, body] of [
     ["/access", { visibility: "everyone" }],
     ["/settings", { toolbar: false }],

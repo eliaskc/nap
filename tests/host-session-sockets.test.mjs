@@ -25,6 +25,8 @@ registerHooks({
   },
 });
 
+const { napConfig } = await import("../nap.config.ts");
+napConfig.sleep = {};
 const { SiteLive, handleLiveRequest, hostSessionEmails } = await import("../src/lib/site-live.ts");
 const { SiteChannel, handleChannelRequest } = await import("../src/lib/site-channel.ts");
 const { respond, runNap } = await import("../src/server/runtime.ts");
@@ -263,4 +265,28 @@ test("upgrade handlers mark only own-host sockets with x-nap-host-session", asyn
   assert.equal(calls.at(-1).headers.get("x-nap-host-session"), null);
   assert.equal(calls.at(-1).headers.get("x-nap-expires-at"), "2999-01-01T00:00:00.000Z");
   assert.equal(calls.at(-1).headers.get("x-nap-watch"), "1");
+});
+
+test("sleep: channel messages count, and open sockets stop delivering after expiry", async () => {
+  const { sqlite, env } = database();
+  const yesterday = new Date(Date.now() - 86400000).toISOString();
+  sqlite.prepare("UPDATE sites SET last_active_at=?").run(yesterday);
+  const sender = new FakeSocket(peer());
+  const ctx = fakeCtx([sender]);
+  await new SiteChannel(ctx, env).webSocketMessage(
+    sender,
+    JSON.stringify({ t: "presence", state: 1 }),
+  );
+  assert.ok(sqlite.prepare("SELECT last_active_at FROM sites").get().last_active_at > yesterday);
+  sqlite.exec("UPDATE sites SET last_active_at='2024-01-02T00:00:00.000Z'");
+  await new SiteChannel(ctx, env).webSocketMessage(
+    sender,
+    JSON.stringify({ t: "presence", state: 2 }),
+  );
+  assert.equal(sender.attachment.state, 1);
+  assert.equal(sender.closed[0].code, 4403);
+  const listener = new FakeSocket({ email: ACTIVE });
+  await new SiteLive(fakeCtx([listener]), env).broadcast(SLUG, MESSAGE);
+  assert.equal(listener.closed[0].code, 4403);
+  assert.deepEqual(listener.sent, []);
 });

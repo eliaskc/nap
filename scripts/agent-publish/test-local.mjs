@@ -156,7 +156,7 @@ async function claim(id, value, email = OWNER) {
 
 let nap;
 try {
-  nap = await startLocalNap({ port: PORT, label: "publish" });
+  nap = await startLocalNap({ port: PORT, label: "publish", vars: { VITE_NAP_TEST_WAKE: "off" } });
   for (const email of [OWNER, OTHER, STRANGER]) tokens[email] = await signIn(email);
 
   // Drafts need a token. The old upload path without one is gone.
@@ -276,6 +276,11 @@ try {
     });
     assert.equal(named.status, 200, named.text);
   }
+  // With sleep disabled, even a long-idle nap still serves its page and APIs.
+  await nap.sql(
+    "UPDATE sites SET last_active_at='2024-01-02T00:00:00.000Z' WHERE slug=?",
+    artifact.slug,
+  );
   const page = await viewer(OWNER);
   assert.equal(page.status, 200, page.text);
   const frameSrc = page.text.match(/data-src="(\/_nap\/frame\/[A-Za-z0-9_-]+)\/"/)?.[1];

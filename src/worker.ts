@@ -16,7 +16,7 @@ import { serveViewerScript } from "~/lib/nap-toolbar";
 import { artifactPath, type NapPlace } from "~/lib/nap-urls";
 import { isReservedSlug } from "~/lib/uploads";
 import { handleSiteAccessRequest } from "~/lib/site-access";
-import { handleSiteDataRequest, siteDataTarget } from "~/lib/site-data";
+import { canViewSite, handleSiteDataRequest, siteDataTarget } from "~/lib/site-data";
 import {
   serveClientTypes,
   serveSiteDataClient,
@@ -215,6 +215,20 @@ const routeRequest = Effect.fn("routeRequest")(function* (
     return yield* handleArtifactPage(request, place, artifact);
   }
 
+  const identityApi =
+    target.type === "site" && ["/_nap/me", "/_nap/people"].includes(url.pathname)
+      ? target.slug
+      : isLocal
+        ? url.pathname.match(/^\/s\/([^/]+)\/_nap\/(?:me|people)$/)?.[1]
+        : undefined;
+  if (identityApi && request.method === "GET") {
+    const identity = getIdentity(request);
+    if (!(yield* canViewSite(identityApi, identity.email)))
+      return yield* failNoStore(404, "Nap not found");
+    return url.pathname.endsWith("/_nap/me")
+      ? yield* meResponse(identity)
+      : yield* peopleResponse(request);
+  }
   if (isLocal) {
     const localDataMatch = url.pathname.match(/^\/s\/([^/]+)\/_nap\/data\/(.+)$/);
     if (localDataMatch) {
@@ -257,12 +271,6 @@ const routeRequest = Effect.fn("routeRequest")(function* (
     if (localFetchMatch) {
       return yield* handleSiteFetch(localFetchMatch[1], request, getIdentity(request).email);
     }
-    if (/^\/s\/[^/]+\/_nap\/me$/.test(url.pathname) && request.method === "GET") {
-      return yield* meResponse(getIdentity(request));
-    }
-    if (/^\/s\/[^/]+\/_nap\/people$/.test(url.pathname) && request.method === "GET") {
-      return yield* peopleResponse(request);
-    }
     const localRequestMatch = url.pathname.match(/^\/s\/([^/]+)\/_nap\/access\/(request|status)$/);
     if (localRequestMatch) {
       const [, localSlug, action] = localRequestMatch;
@@ -296,12 +304,6 @@ const routeRequest = Effect.fn("routeRequest")(function* (
       request.headers.get("cf-access-authenticated-user-email")
     ) {
       yield* inBackground(ensureProfile(getIdentity(request)), "Recording a visit failed");
-    }
-    if (url.pathname === "/_nap/me" && request.method === "GET") {
-      return yield* meResponse(getIdentity(request));
-    }
-    if (url.pathname === "/_nap/people" && request.method === "GET") {
-      return yield* peopleResponse(request);
     }
     if (url.pathname === "/_nap/access") {
       return yield* handleSiteAccessRequest(slug, request);

@@ -1,3 +1,4 @@
+import { lastActive, sleepDays } from "~/lib/sleep";
 import { findPerson } from "~/lib/profiles";
 import { DurableObject } from "cloudflare:workers";
 import { Effect } from "effect";
@@ -74,6 +75,7 @@ type ClientMessage =
 export class SiteChannel extends DurableObject<ChannelEnv> {
   private rates = new Map<WebSocket, { second: number; count: number }>();
   private lastAccessCheck = 0;
+  private awakeUntil = 0;
   private server: ChannelServerRunner;
   private lastServerError = 0;
 
@@ -81,10 +83,27 @@ export class SiteChannel extends DurableObject<ChannelEnv> {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     this.server = new ChannelServerRunner(ctx, env, {
+      awake: (slug) => this.serverAwake(slug),
       peers: () => this.peers().map(serverPeer),
       deliver: (messages) => this.deliver(messages),
       report: (error, to) => this.reportServerError(error, to),
     });
+  }
+
+  /** A ticking server can outlive a session. Re-read D1 only at the sleep deadline. */
+  private async serverAwake(slug: string) {
+    if (sleepDays <= 0 || Date.now() <= this.awakeUntil) return true;
+    const db = Database.make(this.env.DB);
+    const row = await Effect.runPromise(
+      db.first<{ lastActiveAt: string }>(
+        `SELECT ${lastActive} AS lastActiveAt FROM sites WHERE slug = ?`,
+        slug,
+      ),
+    );
+    this.awakeUntil = row ? Date.parse(row.lastActiveAt) + sleepDays * 86400000 : 0;
+    if (Date.now() <= this.awakeUntil) return true;
+    for (const socket of this.ctx.getWebSockets()) socket.close(4403, "Access changed");
+    return false;
   }
 
   /** The Worker checked access and set the x-nap-* headers. Nothing else reaches this object. */
@@ -303,7 +322,6 @@ export class SiteChannel extends DurableObject<ChannelEnv> {
   private async checkAccess(current: WebSocket) {
     const now = Date.now();
     if (now - this.lastAccessCheck < ACCESS_CHECK_MS) return true;
-    this.lastAccessCheck = now;
     const sockets = this.ctx.getWebSockets();
     const peers = sockets.map(peerOf);
     const slug = peers.find(Boolean)?.slug;
@@ -314,7 +332,7 @@ export class SiteChannel extends DurableObject<ChannelEnv> {
     ];
     const db = Database.make(this.env.DB);
     const allowed = await Effect.runPromise(
-      viewersAmong(slug, emails).pipe(Effect.provideService(Database, db)),
+      viewersAmong(slug, emails, peerOf(current)?.email).pipe(Effect.provideService(Database, db)),
     );
     const hosted = hostEmails.length
       ? await Effect.runPromise(
@@ -339,6 +357,7 @@ export class SiteChannel extends DurableObject<ChannelEnv> {
           : "Access changed";
       this.depart(socket, code, reason);
     });
+    if (currentAllowed) this.lastAccessCheck = now;
     return currentAllowed;
   }
 }

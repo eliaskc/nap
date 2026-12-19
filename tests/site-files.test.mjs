@@ -22,6 +22,8 @@ registerHooks({
     return next(specifier, context);
   },
 });
+const { napConfig } = await import("../nap.config.ts");
+napConfig.sleep = { days: 1 };
 const { handleSiteFilesRequest, deleteSiteFiles, notificationImageUrl, MAX_FILE_BYTES } =
   await import("../src/lib/site-files.ts");
 const { respond, runNap } = await import("../src/server/runtime.ts");
@@ -111,13 +113,16 @@ function client(env, { email = OWNER, token = false } = {}) {
     const request = new Request(`https://quiz.nap.test/_nap/files${path}`, {
       method,
       headers: token ? headers : { "cf-access-authenticated-user-email": email, ...headers },
-      body,
+      ...(body === undefined ? {} : { body }),
     });
     return respond(
       env,
-      handleSiteFilesRequest("quiz", request, path, {
-        ...(token ? { identity: { email, name: email } } : {}),
-      }),
+      handleSiteFilesRequest(
+        "quiz",
+        request,
+        path,
+        token ? { identity: { email, name: email } } : {},
+      ),
     );
   };
 }
@@ -143,7 +148,7 @@ test("upload, read, and delete a file: its type, name, and who uploaded it", asy
   const read = await call("GET", `/${file.id}`);
   assert.equal(read.status, 200);
   assert.equal(read.headers.get("content-type"), "image/jpeg");
-  assert.equal(read.headers.get("cache-control"), "private, max-age=31536000, immutable");
+  assert.equal(read.headers.get("cache-control"), "private, no-cache");
   assert.equal(read.headers.get("content-security-policy"), "sandbox");
   assert.match(read.headers.get("content-disposition"), /filename\*=UTF-8''kv%C3%A4ll\.jpg/);
   assert.deepEqual(new Uint8Array(await read.arrayBuffer()), photo);
@@ -199,7 +204,7 @@ test("files are up to 15 MB, and need a body and a sensible type", async () => {
   assert.equal((await call("PUT", "")).status, 405);
 });
 
-test("notification images: presigned for 7 days, only image files of the site", async () => {
+test("notification images: presigned only until the nap could fall asleep, only image files of the site", async () => {
   const { env } = setup();
   const call = client(env);
   const upload = async (type) =>
@@ -217,7 +222,7 @@ test("notification images: presigned for 7 days, only image files of the site", 
   const url = new URL(await runNap(signing, notificationImageUrl("quiz", image, null)));
   assert.equal(url.origin, "https://acct.r2.cloudflarestorage.com");
   assert.equal(url.pathname, `/nap-sites/files/quiz/${image}`);
-  assert.equal(url.searchParams.get("X-Amz-Expires"), "604800");
+  assert.equal(url.searchParams.get("X-Amz-Expires"), String(21 * 3600));
   assert.ok(url.searchParams.get("X-Amz-Signature"));
   // A local stage without R2 signing: the local dev URL.
   assert.equal(

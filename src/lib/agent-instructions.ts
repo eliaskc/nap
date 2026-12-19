@@ -14,6 +14,7 @@ import source from "~/content/instructions/source.md?raw";
 import voice from "~/content/instructions/voice.md?raw";
 import { EXTENSIONS } from "~/lib/extension-registry";
 import { OPTIONAL_TOPICS, renderInstructions } from "~/lib/instructions-text";
+import { sleep } from "~/lib/sleep";
 import { napConfig } from "~/nap.config";
 import { instructions as INSTANCE_TEXT, kitFiles } from "virtual:nap-instance-content";
 import { withInstanceText } from "../../scripts/lib/instance-text.ts";
@@ -85,7 +86,7 @@ export function agentInstructionsFor(
   topic = "index",
   contentDomain = rootDomain === napConfig.rootDomain ? napConfig.contentDomain : undefined,
 ) {
-  const config = { ...napConfig, contentDomain: contentDomain || rootDomain };
+  const config = { ...napConfig, sleep, contentDomain: contentDomain || rootDomain };
   const extension = EXTENSION_TOPICS.find((entry) => entry.name === topic);
   if (extension) return renderInstructions(extension.text, config, rootDomain);
   if (!Object.hasOwn(TOPICS, topic)) return null;
