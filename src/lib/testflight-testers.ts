@@ -3,6 +3,7 @@ import { AppleError, appStoreConnect } from "~/lib/apple";
 import { testFlightBuild, testFlightConfig, testFlightUrl } from "~/lib/apps";
 import type { Identity } from "~/lib/nap-server";
 import { Database } from "~/server/database";
+import { failNoStore } from "~/server/http";
 
 /**
  * Get the app: anyone signed in to Nap can ask for the TestFlight launcher from the dashboard.
@@ -169,6 +170,36 @@ const saveRow = Effect.fnUntraced(function* (
   );
 });
 
+/** How many other addresses one person may ask Apple to invite in a day. */
+const DAILY_ADDRESSES = 3;
+
+/**
+ * Apple emails whatever address the person types, in the team's name. Their Nap sign-in is always
+ * allowed; other addresses are counted, and an address they asked for already costs nothing.
+ */
+const countRequest = Effect.fnUntraced(function* (email: string, appleEmail: string) {
+  if (appleEmail === lower(email)) return;
+  const db = yield* Database;
+  const recent = yield* db.all<{ appleEmail: string }>(
+    `SELECT DISTINCT apple_email AS appleEmail FROM testflight_requests
+     WHERE email = ? AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')`,
+    lower(email),
+  );
+  if (recent.some((row) => row.appleEmail === appleEmail)) return;
+  if (recent.length >= DAILY_ADDRESSES) {
+    return yield* failNoStore(
+      429,
+      "That is enough Apple Account addresses for one day. Try again tomorrow.",
+    );
+  }
+  yield* db.run(
+    "INSERT INTO testflight_requests (email, apple_email, created_at) VALUES (?, ?, ?)",
+    lower(email),
+    appleEmail,
+    now(),
+  );
+});
+
 const TESTER_STATE = { INVITED: "invited", ACCEPTED: "accepted", INSTALLED: "installed" } as const;
 
 /**
@@ -243,6 +274,7 @@ export const requestInvite = Effect.fn("requestInvite")(function* (
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(appleEmail)) {
     return yield* new AppleError({ message: "That doesn't look like an email address" });
   }
+  yield* countRequest(identity.email, appleEmail);
   const user = yield* findUser(appleEmail);
   if (user) {
     yield* makeTester(user, identity);

@@ -176,3 +176,20 @@ test("going back to the Nap sign-in makes it the tester again in one step", asyn
     assert.equal(back.step.kind, "tester");
   });
 });
+
+test("one person can ask for a few other addresses a day, and their own always", async () => {
+  await withIos(async (asc) => {
+    const { env: e } = env();
+    for (const name of ["a", "b", "c"]) await runNap(e, requestInvite(ME, `${name}@x.example`));
+    // An address asked for already costs nothing.
+    await runNap(e, requestInvite(ME, "a@x.example"));
+    const before = asc.calls.length;
+    await assert.rejects(runNap(e, requestInvite(ME, "d@x.example")), (error) => {
+      assert.equal(error.status, 429);
+      return true;
+    });
+    assert.equal(asc.calls.length, before, "Apple is not asked");
+    const own = await runNap(e, requestInvite(ME, NAP));
+    assert.equal(own.appleEmail, NAP);
+  });
+});
