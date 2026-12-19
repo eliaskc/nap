@@ -471,6 +471,8 @@ async function sharing(context, token) {
     await option("Can edit").click();
     await check((body) => body.editors.includes(email));
     await snapshots("dashboard");
+    // The person's menu is still closing, and has an option with the same name.
+    await option("Can edit").waitFor({ state: "hidden" });
     await everyone.click();
     await option("Can edit").click();
     await check((body) => body.everyoneCanEdit);
