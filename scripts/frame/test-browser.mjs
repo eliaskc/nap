@@ -360,6 +360,145 @@ async function slides(context, token) {
   await page.close();
 }
 
+async function sharing(context, token) {
+  const email = "maya@example.test";
+  const headers = { "x-nap-dev-email": email, "content-type": "application/json" };
+  await send("/api/me", { headers });
+  await send("/api/me", {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({ displayName: "Maya Chen" }),
+  });
+  const id = await publish(
+    token,
+    "title=Weekly+report&access=private",
+    "<title>Weekly report</title>",
+  );
+  const page = await context.newPage();
+  page.setDefaultTimeout(7500);
+  // Expose just this closed shadow root to Playwright.
+  await page.addInitScript(() => {
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (options) {
+      return attach.call(this, this.hasAttribute("data-nap-share") ? { mode: "open" } : options);
+    };
+  });
+  const snapshots = async (name) => {
+    if (!process.env.SHARE_UI_DIR) return;
+    for (const [size, width, height] of [
+      ["desktop", 1120, 760],
+      ["phone", 360, 740],
+    ]) {
+      await page.setViewportSize({ width, height });
+      for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+        );
+        await page.screenshot({
+          path: `${process.env.SHARE_UI_DIR}/${name}-${size}-${colorScheme}.png`,
+          animations: "disabled",
+        });
+      }
+    }
+    await page.setViewportSize({ width: 1120, height: 760 });
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+  const check = async (test) =>
+    until(
+      async () =>
+        test(
+          JSON.parse(
+            (await send(`/${id}/_nap/access`, { headers: { "x-nap-dev-email": OWNER } })).text,
+          ),
+        ),
+      String(test),
+    );
+  const dialog = page.getByRole("dialog");
+  const role = dialog.getByLabel(`Role for ${email}`);
+  const option = (name) => page.getByRole("option", { name, exact: true });
+  const press = (key) => page.keyboard.press(key);
+  try {
+    await page.goto(`http://localhost:${PORT}/${id}`);
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    assert.equal(await dialog.locator("select,input:focus").count(), 0);
+    await press("Tab");
+    assert.ok(await dialog.getByLabel("General access").evaluate((el) => el.matches(":focus")));
+    await press("Space");
+    await press("ArrowDown");
+    await press("Enter");
+    await check((body) => body.visibility === "everyone" && !body.everyoneCanEdit);
+    const everyone = dialog.getByLabel("Everyone’s role");
+    await everyone.click();
+    await option("Can edit").click();
+    await check((body) => body.everyoneCanEdit);
+    await everyone.click();
+    await option("Can view").click();
+    await check((body) => !body.everyoneCanEdit);
+    await dialog.getByLabel("Add a person").fill("maya");
+    await press("Enter");
+    await check((body) => body.viewerEmails.includes(email) && !body.editors.length);
+    await role.click();
+    await dialog.getByText("General access", { exact: true }).click();
+    assert.equal(await option("Remove").count(), 0);
+    await role.click();
+    await press("Escape");
+    assert.ok(await dialog.isVisible());
+    await role.click();
+    await option("Can edit").click();
+    await check((body) => body.editors.includes(email));
+    await snapshots("bar");
+    await role.click();
+    if (process.env.SHARE_UI_DIR)
+      await page.screenshot({
+        path: `${process.env.SHARE_UI_DIR}/bar-menu.png`,
+        animations: "disabled",
+      });
+    await option("Remove").click();
+    await check((body) => !body.viewerEmails.length);
+    await page.goto(`http://localhost:${PORT}/`);
+    await page.getByRole("button", { name: "Open Weekly report" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Share…" }).click();
+    await dialog.waitFor();
+    assert.equal(await dialog.locator("select,input:focus").count(), 0);
+    await dialog.getByLabel("Add a person").fill("maya");
+    await page.getByRole("option", { name: /Maya/ }).click();
+    await check((body) => body.viewerEmails.includes(email) && !body.editors.length);
+    await role.click();
+    await option("Can edit").click();
+    await check((body) => body.editors.includes(email));
+    await snapshots("dashboard");
+    await everyone.click();
+    await option("Can edit").click();
+    await check((body) => body.everyoneCanEdit);
+    await everyone.click();
+    await option("Can view").click();
+    await check((body) => !body.everyoneCanEdit);
+    await role.click();
+    await option("Remove").waitFor();
+    await option("Remove").evaluate(async (item) => {
+      const popup = item.closest('[data-slot="select-content"]');
+      await Promise.all(popup.getAnimations().map((animation) => animation.finished));
+    });
+    if (process.env.SHARE_UI_DIR)
+      await page.screenshot({
+        path: `${process.env.SHARE_UI_DIR}/dashboard-menu.png`,
+        animations: "disabled",
+      });
+    await option("Remove").click();
+    await check((body) => !body.viewerEmails.length);
+  } catch (error) {
+    if (process.env.SHARE_UI_DIR)
+      await page.screenshot({ path: `${process.env.SHARE_UI_DIR}/debug.png` });
+    throw error;
+  } finally {
+    await page.close();
+  }
+}
+
 assert.ok(CHROME, "Google Chrome not found: set CHROME_PATH");
 let nap;
 let browser;
@@ -375,12 +514,13 @@ try {
     if (request.url().includes("/_nap/frame/")) return route.continue();
     return route.continue({ headers: { ...request.headers(), "x-nap-dev-email": OWNER } });
   });
+  await sharing(context, token);
   await themes(context, token);
   await seasons(context, token);
   await slides(context, token);
   await locations(context, token);
   console.log(
-    "Frame browser checks passed: themes, seasonal themes, slides and the nap's address.",
+    "Frame browser checks passed: sharing, themes, seasonal themes, slides and the nap's address.",
   );
 } finally {
   await browser?.close();

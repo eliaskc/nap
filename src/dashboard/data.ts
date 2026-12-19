@@ -30,6 +30,9 @@ export type Site = {
   authorUsername: string | null;
   visibility: "everyone" | "private" | "selected";
   viewerEmails: Array<string>;
+  editors: Array<string>;
+  everyoneCanEdit: boolean;
+  canEdit: boolean;
   listed: boolean;
   toolbar: boolean;
   invited: boolean;

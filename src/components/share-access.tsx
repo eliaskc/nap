@@ -1,4 +1,4 @@
-import { Globe2Icon, LockIcon, TriangleAlertIcon, XIcon, type LucideIcon } from "lucide-react";
+import { TriangleAlertIcon, XIcon } from "lucide-react";
 import * as React from "react";
 import { Button } from "~/components/ui/button";
 import {
@@ -21,22 +21,79 @@ import { EVERYONE_LABEL } from "~/lib/deployment-text";
 import { cn } from "~/lib/utils";
 
 export type Visibility = "everyone" | "private" | "selected";
-export type Access = { visibility: Visibility; emails: Array<string> };
+export type Access = {
+  visibility: Visibility;
+  emails: Array<string>;
+  editors?: Array<string>;
+  everyoneCanEdit?: boolean;
+};
 
 type Person = { email: string; name: string | null };
-type General = "invited" | "everyone";
-
-const GENERAL_ITEMS: Array<{ label: string; value: General; icon: LucideIcon }> = [
-  { label: "Only people invited", value: "invited", icon: LockIcon },
-  { label: EVERYONE_LABEL, value: "everyone", icon: Globe2Icon },
+const roles = [
+  { value: "viewer", label: "Can view" },
+  { value: "editor", label: "Can edit" },
 ];
+
+function AccessSelect({
+  label,
+  items,
+  value,
+  onChange,
+  disabled,
+  compact = false,
+}: {
+  label: string;
+  items: Array<{ value: string; label: string; disabled?: boolean }>;
+  value: string;
+  onChange: (next: string) => void;
+  disabled: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <Select
+      items={items}
+      value={value}
+      disabled={disabled}
+      onValueChange={(next) => next && onChange(next)}
+    >
+      <SelectTrigger
+        aria-label={label}
+        className={
+          compact
+            ? "shrink-0 border-transparent hover:bg-muted dark:bg-transparent max-[440px]:px-1.5"
+            : "min-w-0 flex-1 py-1 data-[size=default]:h-auto min-h-8 max-[440px]:px-1.5"
+        }
+      >
+        <SelectValue className="min-w-0">
+          <span className="whitespace-normal wrap-anywhere">
+            {items.find((item) => item.value === value)?.label}
+          </span>
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent
+        align={compact ? "end" : "start"}
+        alignItemWithTrigger={false}
+        className="w-max min-w-36"
+      >
+        <SelectGroup>
+          {items.map((item) => (
+            <SelectItem
+              key={item.value}
+              value={item.value}
+              disabled={item.disabled}
+              className={item.value === "remove" ? "text-destructive" : undefined}
+            >
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  );
+}
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/**
- * Who can view a site: everyone, or only invited people. "Just me" is "invited" with nobody in
- * the list. Suggests known Nap users from /api/people; any full address can also be added.
- */
 export function ShareAccess({
   value,
   onChange,
@@ -47,100 +104,106 @@ export function ShareAccess({
   disabled?: boolean;
 }) {
   const { me, people, names } = usePeople();
-  const general: General = value.visibility === "everyone" ? "everyone" : "invited";
-  const domain = me ? me.email.slice(me.email.lastIndexOf("@") + 1) : null;
-
-  function setEmails(emails: Array<string>) {
-    onChange({ visibility: emails.length > 0 ? "selected" : "private", emails });
+  const { emails, editors = [], everyoneCanEdit = false } = value;
+  const everyone = value.visibility === "everyone";
+  const domain = me?.email.split("@")[1];
+  const general = [
+    { value: "invited", label: emails.length ? "Invited people" : "Only me" },
+    { value: "everyone", label: EVERYONE_LABEL },
+  ];
+  const search = React.useRef<HTMLDivElement>(null);
+  function update(emails: Array<string>, nextEditors = editors) {
+    onChange({
+      ...value,
+      emails,
+      editors: nextEditors,
+      visibility: everyone ? "everyone" : emails.length ? "selected" : "private",
+    });
   }
-
   return (
-    <div className="flex flex-col gap-3">
-      <Select
-        items={GENERAL_ITEMS}
-        value={general}
-        disabled={disabled}
-        onValueChange={(next) =>
-          onChange(
-            next === "everyone"
-              ? { visibility: "everyone", emails: value.emails }
-              : {
-                  visibility: value.emails.length > 0 ? "selected" : "private",
-                  emails: value.emails,
-                },
-          )
-        }
-      >
-        <SelectTrigger aria-label="General access" className="w-full">
-          <SelectValue>
-            {(selected: General) => {
-              const item = GENERAL_ITEMS.find((option) => option.value === selected);
-              return item ? (
-                <>
-                  <item.icon />
-                  {item.label}
-                </>
-              ) : null;
-            }}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {GENERAL_ITEMS.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                <item.icon />
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-
-      {general === "invited" && (
-        <>
-          <PeopleSearch
-            people={people}
-            names={names}
-            added={value.emails}
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-col gap-1.5 border-b pb-3">
+        <span className="text-xs font-medium text-muted-foreground">General access</span>
+        <div className="flex items-center gap-1">
+          <AccessSelect
+            label="General access"
             disabled={disabled}
-            onAdd={(email) => setEmails([...value.emails, email])}
+            items={general}
+            value={everyone ? "everyone" : "invited"}
+            onChange={(next) =>
+              onChange({
+                ...value,
+                visibility:
+                  next === "everyone" ? "everyone" : emails.length ? "selected" : "private",
+                everyoneCanEdit: false,
+              })
+            }
           />
-          <ul className="flex flex-col gap-1">
-            {me && (
-              <PersonRow email={me.email} name={me.name} suffix="(you)">
-                <span className="pr-2 text-xs text-muted-foreground">Owner</span>
-              </PersonRow>
-            )}
-            {value.emails.map((email) => {
-              const outside = domain !== null && !email.endsWith(`@${domain}`);
-              return (
-                <PersonRow
-                  key={email}
-                  email={email}
-                  name={names.get(email) ?? null}
-                  unknown={!names.has(email)}
-                  warning={
-                    outside
-                      ? `Outside ${domain}. Cloudflare Access can block this person.`
-                      : undefined
-                  }
-                >
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    disabled={disabled}
-                    aria-label={`Remove ${email}`}
-                    onClick={() => setEmails(value.emails.filter((item) => item !== email))}
-                  >
-                    <XIcon />
-                  </Button>
-                </PersonRow>
-              );
-            })}
-          </ul>
-        </>
-      )}
+          {everyone && (
+            <AccessSelect
+              compact
+              label="Everyone’s role"
+              disabled={disabled}
+              items={roles}
+              value={everyoneCanEdit ? "editor" : "viewer"}
+              onChange={(next) => onChange({ ...value, everyoneCanEdit: next === "editor" })}
+            />
+          )}
+        </div>
+      </div>
+      <div ref={search}>
+        <PeopleSearch
+          people={people}
+          names={names}
+          added={me ? [...emails, me.email] : emails}
+          disabled={disabled}
+          onAdd={(email) => update([...emails, email])}
+        />
+      </div>
+      <ul className="-m-1 p-1 flex max-h-[40dvh] min-h-11 flex-col gap-1 overflow-y-auto">
+        {me && (
+          <PersonRow email={me.email} name={me.name} suffix="(you)">
+            <span className="pr-2 text-sm text-muted-foreground">Owner</span>
+          </PersonRow>
+        )}
+        {emails
+          .filter((email) => email !== me?.email)
+          .map((email) => (
+            <PersonRow
+              key={email}
+              email={email}
+              name={names.get(email) ?? null}
+              unknown={!names.has(email)}
+              warning={
+                domain && !email.endsWith(`@${domain}`)
+                  ? `Outside ${domain}. Cloudflare Access can block this person.`
+                  : undefined
+              }
+            >
+              <AccessSelect
+                compact
+                label={`Role for ${email}`}
+                disabled={disabled}
+                items={[
+                  { ...roles[0], disabled: everyoneCanEdit },
+                  roles[1],
+                  { value: "remove", label: "Remove" },
+                ]}
+                value={everyoneCanEdit || editors.includes(email) ? "editor" : "viewer"}
+                onChange={(next) => {
+                  const rest = editors.filter((item) => item !== email);
+                  if (next === "remove") {
+                    update(
+                      emails.filter((item) => item !== email),
+                      rest,
+                    );
+                    search.current?.querySelector("input")?.focus();
+                  } else update(emails, next === "editor" ? [...rest, email] : rest);
+                }}
+              />
+            </PersonRow>
+          ))}
+      </ul>
     </div>
   );
 }
@@ -246,7 +309,7 @@ function PersonRow({
         >
           {(name ?? email).charAt(0)}
         </span>
-        <span className="flex min-w-0 flex-1 flex-col">
+        <span title={email} className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-sm">
             {name ?? email}
             {suffix && <span className="text-muted-foreground"> {suffix}</span>}
@@ -270,7 +333,7 @@ function PeopleSearch({
   names,
   added,
   disabled,
-  placeholder = "Search for people to invite…",
+  placeholder = "Add people by name or address",
   onAdd,
 }: {
   people: Array<Person>;
@@ -339,7 +402,7 @@ function PeopleSearch({
           // opt-in. Chrome guesses from name/id/label/placeholder, so none of them may say
           // "email", "name", "user" or "login".
           type="search"
-          inputMode="email"
+          inputMode="text"
           name="share-with"
           enterKeyHint="done"
           autoComplete="off"
@@ -379,7 +442,7 @@ function PeopleSearch({
                 >
                   {(name ?? email).charAt(0)}
                 </span>
-                <span className="flex min-w-0 flex-1 flex-col">
+                <span title={email} className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate">{name ?? email}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {name ? email : "Invite by address"}

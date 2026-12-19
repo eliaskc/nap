@@ -302,11 +302,14 @@ try {
     headers: as(OWNER),
   });
   assert.deepEqual(invitedAccess.json.viewerEmails, [OTHER]);
+  assert.deepEqual(invitedAccess.json.editors, []);
   for (const query of [
     "access=public",
+    "access=everyone&everyoneRole=unknown",
+    "access=private&everyoneRole=editor",
     "access=selected",
     "access=selected&emails=nope",
-    "emails=" + OTHER,
+    "access=private&emails=" + OTHER,
   ]) {
     assert.equal((await html(`/_nap/api/naps?${query}`, token, "x")).status, 400, query);
   }
@@ -325,7 +328,7 @@ try {
     const putTyped = (url, body) =>
       nap.put(decodeURIComponent(new URL(url).pathname.replace(/^\/nap-sites-local\//, "")), body);
     const board = await html(
-      "/_nap/api/naps?type=dashboard&access=everyone&title=Signups",
+      "/_nap/api/naps?type=dashboard&access=everyone&everyoneRole=editor&title=Signups",
       typesToken,
       "<h1>board</h1>",
     );
@@ -439,6 +442,7 @@ try {
         { path: "img/chart.png", size: directPng.length, type: "image/png" },
       ],
       access: "everyone",
+      editors: ["Editor@Example.com"],
     },
     bearer(directToken),
   );
@@ -481,6 +485,8 @@ try {
   assert.equal(committed.json.title, "Big report", "title from <title>");
   assert.equal(committed.json.access, "everyone");
   assert.equal(await visibilityOf(direct.id), "everyone");
+  const directRoles = await call(`/${direct.id}/_nap/access`, { headers: as(OWNER) });
+  assert.deepEqual(directRoles.json.editors, ["editor@example.com"]);
   const chart = await call(`/_nap/api/naps/${direct.id}/files/img/chart.png`, {
     headers: bearer(directToken),
   });
@@ -671,8 +677,32 @@ try {
       why,
     );
   }
-  // Anyone who can view a nap can update it. On someone else's nap, an agent must name the live
-  // version it read.
+  const directAccess = (editors) =>
+    call(`/api/sites/${direct.id}/access`, {
+      method: "PATCH",
+      headers: { ...as(OWNER), "content-type": "application/json" },
+      body: JSON.stringify({ visibility: "everyone", editors }),
+    });
+  const startOther = () =>
+    postJson(
+      "/_nap/api/uploads",
+      {
+        id: direct.id,
+        expectedVersion: updated.json.version,
+        files: [{ path: "index.html", size: 1 }],
+      },
+      bearer(otherToken),
+    );
+  const dashboardDirect = () =>
+    postJson(
+      "/api/uploads",
+      { targetSlug: direct.id, files: [{ path: "index.html", size: 1 }] },
+      as(OTHER),
+    );
+  assert.equal((await dashboardDirect()).status, 403);
+  assert.equal((await startOther()).status, 403);
+  assert.equal((await directAccess([OTHER])).status, 200);
+  assert.equal((await dashboardDirect()).status, 201);
   const blind = await postJson(
     "/_nap/api/uploads",
     { id: direct.id, files: [{ path: "index.html", size: 1 }] },
@@ -680,21 +710,22 @@ try {
   );
   assert.equal(blind.status, 409, blind.text);
   assert.equal(blind.json.code, "expected_version_required");
-  assert.equal(
-    (
-      await postJson(
-        "/_nap/api/uploads",
-        {
-          id: direct.id,
-          expectedVersion: updated.json.version,
-          files: [{ path: "index.html", size: 1 }],
-        },
-        bearer(otherToken),
-      )
-    ).status,
-    201,
-    "others update after reading it",
-  );
+  const editorUpload = await startOther();
+  assert.equal(editorUpload.status, 201, editorUpload.text);
+  await putLocal(editorUpload.json.files[0].url, "x");
+  const finishOther = () =>
+    postJson(new URL(editorUpload.json.commitUrl).pathname, {}, bearer(otherToken));
+  await directAccess([]);
+  const resign = await call(`/_nap/api/uploads/${editorUpload.json.uploadId}/urls?offset=0`, {
+    headers: bearer(otherToken),
+  });
+  assert.equal(resign.status, 403, resign.text);
+  assert.equal((await finishOther()).status, 403, "revoked before commit");
+  await directAccess([OTHER]);
+  const retry = await startOther();
+  await putLocal(retry.json.files[0].url, "x");
+  const finished = await postJson(new URL(retry.json.commitUrl).pathname, {}, bearer(otherToken));
+  assert.equal(finished.status, 200, finished.text);
   // Many files: the URLs come a page at a time, from nextPage.
   {
     const count = 1_201;
@@ -795,7 +826,7 @@ try {
         headers: bearer(directToken),
       })
     ).text,
-    "<p>",
+    "x",
     "the live version stays",
   );
   assert.equal(
@@ -930,7 +961,7 @@ try {
   assert.equal(
     (await postJson(`/api/sites/${id}/versions`, { version: v3 }, as(OTHER))).status,
     404,
-    "only people who can view it restore",
+    "people without access cannot restore",
   );
   assert.equal(
     (
@@ -1074,7 +1105,7 @@ try {
   );
   assert.equal(madePrivate.status, 200, madePrivate.text);
 
-  // A token only sees and changes naps its person can view.
+  // A token only sees naps its person can view.
   assert.equal((await call(`/_nap/api/naps/${otherSlug}`, { headers: bearer(token) })).status, 404);
   assert.equal(
     (await html(`/_nap/api/naps/${otherSlug}/versions`, token, "<h1>x</h1>")).status,
@@ -1095,6 +1126,54 @@ try {
   // Shared editing: `id` is shared with OTHER now. They see its history and update it, but only
   // the owner changes who can view it.
   assert.equal((await call(`/api/sites/${id}/versions`, { headers: as(OTHER) })).status, 200);
+  const info = async () =>
+    (await call(`/_nap/api/naps/${id}`, { headers: bearer(otherToken) })).json.nap;
+  assert.equal((await info()).canEdit, false);
+  assert.equal((await info()).role, "viewer");
+  const deniedPublish = await html(
+    `/_nap/api/naps/${id}/versions?expectedVersion=${v3}`,
+    otherToken,
+    "x",
+  );
+  assert.equal(deniedPublish.status, 403, deniedPublish.text);
+  assert.ok(deniedPublish.json.error.includes(OWNER));
+  for (const [path, headers] of [
+    [`/_nap/api/naps/${id}/restore`, bearer(otherToken)],
+    [`/api/sites/${id}/versions`, as(OTHER)],
+    [`/${id}/_nap/versions`, as(OTHER)],
+  ])
+    assert.equal((await postJson(path, { version: v1 }, headers)).status, 403, path);
+  const uploadOther = () => {
+    const form = new FormData();
+    form.append("files", new Blob(["<p>"], { type: "text/html" }), "index.html");
+    form.append("targetSlug", id);
+    return fetch(`http://127.0.0.1:${PORT}/api/upload`, {
+      method: "POST",
+      headers: as(OTHER),
+      body: form,
+    });
+  };
+  assert.equal((await uploadOther()).status, 403);
+  assert.equal(
+    (await patchJson(`/${id}/_nap/access`, { visibility: "selected", editors: [OTHER] }, as(OWNER)))
+      .status,
+    200,
+  );
+  assert.equal((await info()).canEdit, true);
+  for (const [suffix, body] of [
+    ["/access", { visibility: "everyone" }],
+    ["/settings", { toolbar: false }],
+    ["", { title: "Rename" }],
+  ])
+    assert.equal(
+      (await patchJson(`/api/sites/${id}${suffix}`, body, as(OTHER))).status,
+      403,
+      suffix,
+    );
+  assert.equal(
+    (await call(`/api/sites/${id}`, { method: "DELETE", headers: as(OTHER) })).status,
+    403,
+  );
   const otherList = (await call("/_nap/api/naps", { headers: bearer(otherToken) })).json.naps;
   const sharedNap = otherList.find((nap) => nap.id === id);
   assert.equal(sharedNap?.role, "editor", "naps shared with me are listed");
@@ -1132,7 +1211,8 @@ try {
   });
   assert.equal(historyByOther.json.versions[0].uploadedByEmail, OTHER);
 
-  // Dashboard uploads check that the person can view the nap, and come from Nap itself.
+  assert.ok((await uploadOther()).ok);
+  // Dashboard uploads check that the person can edit the nap, and come from Nap itself.
   const dashboardForm = () => {
     const form = new FormData();
     form.append("files", new Blob(["<h1>x</h1>"], { type: "text/html" }), "index.html");
@@ -1160,6 +1240,7 @@ try {
       headers: { "content-type": "application/json", ...as(by) },
       body: JSON.stringify({ email }),
     });
+  assert.equal((await transfer(id, OTHER, OTHER)).status, 403);
   assert.equal((await transfer(otherSlug, OWNER, OWNER)).status, 403, "only the owner transfers");
   assert.equal((await transfer(otherSlug, "nobody@example.com", OTHER)).status, 400);
   const transferred = await transfer(otherSlug, OWNER.toUpperCase(), OTHER);

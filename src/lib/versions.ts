@@ -1,5 +1,11 @@
 import { Effect, Predicate } from "effect";
-import { canViewSite, isSameEmail, type Visibility } from "~/lib/site-access";
+import {
+  canViewSite,
+  requireEditor,
+  editPermission,
+  isSameEmail,
+  type Visibility,
+} from "~/lib/site-access";
 import { Database, sql } from "~/server/database";
 import { fail, json } from "~/server/http";
 
@@ -81,7 +87,7 @@ export const listVersions = Effect.fn("listVersions")(function* (slug: string, l
 });
 
 /**
- * Makes an earlier version live again. Anyone who can view a nap can do this. Nothing is copied:
+ * Makes an earlier version live again. An editor can do this. Nothing is copied:
  * the version's files are immutable, so Nap only moves `current_version`. With
  * `requireExpectedVersion`, someone other than the owner must name the live version they replace.
  * On a site with a source repo, the live site then runs behind main until the next publish.
@@ -108,6 +114,7 @@ export const restoreVersion = Effect.fn("restoreVersion")(function* (
     slug,
   );
   if (!site || !(yield* canViewSite(site, email))) return yield* fail(404, "Not found");
+  yield* requireEditor(site, email);
   const named =
     Predicate.isString(body.expectedCurrentVersion) && body.expectedCurrentVersion
       ? body.expectedCurrentVersion
@@ -133,7 +140,7 @@ export const restoreVersion = Effect.fn("restoreVersion")(function* (
     `UPDATE sites
      SET current_version = ?, updated_by_email = ?,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-     WHERE slug = ? AND current_version = ? AND management_type = 'direct'`,
+     WHERE slug = ? AND current_version = ? AND management_type = 'direct' AND ${editPermission("?2")}`,
     versionId,
     email,
     slug,

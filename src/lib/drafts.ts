@@ -4,6 +4,11 @@ import type { AgentIdentity } from "~/lib/agent-auth";
 import { ensureProfile, objectKey, slugify, type Identity } from "~/lib/nap-server";
 import {
   canViewSite,
+  canEditSite,
+  requireEditor,
+  editPermission,
+  invitations,
+  invitationRows,
   isSameEmail,
   isVisibility,
   normalizeEmails,
@@ -69,6 +74,7 @@ type TargetSite = {
   createdByEmail: string;
   sourceRepo: string | null;
   visibility: Visibility;
+  everyoneCanEdit: number;
 };
 
 export function isDraftId(id: string) {
@@ -231,7 +237,7 @@ const getTargetSite = Effect.fnUntraced(function* (slug: string) {
   const db = yield* Database;
   return yield* db.first<TargetSite>(
     `SELECT slug, kind, type, title, current_version AS currentVersion,
-            created_by_email AS createdByEmail, source_repo AS sourceRepo, visibility
+            created_by_email AS createdByEmail, source_repo AS sourceRepo, visibility,everyone_can_edit AS everyoneCanEdit
      FROM sites WHERE slug = ?`,
     slug,
   );
@@ -261,12 +267,12 @@ const findTargetSite = Effect.fnUntraced(function* (draft: DraftRow) {
 });
 
 /**
- * Anyone who can view a nap may publish a new version of it. Not from a claim link when the nap
+ * Editors may publish a new version of it. Not from a claim link when the nap
  * has a source repo: its versions must come from a pushed commit.
  */
 const canUpdate = Effect.fnUntraced(function* (site: TargetSite, identity: Identity) {
   if (site.sourceRepo) return false;
-  return yield* canViewSite(site, identity.email);
+  return yield* canEditSite(site.slug, identity.email);
 });
 
 /** GET /api/drafts/:id — what the claim page shows. */
@@ -290,6 +296,8 @@ export const describeDraft = Effect.fn("describeDraft")(function* (identity: Ide
     isOwner: boolean;
     visibility?: Visibility;
     viewerEmails?: Array<string>;
+    editors?: Array<string>;
+    everyoneCanEdit?: boolean;
   } | null = null;
 
   const db = yield* Database;
@@ -297,12 +305,7 @@ export const describeDraft = Effect.fn("describeDraft")(function* (identity: Ide
     const site = yield* findTargetSite(draft);
     if (site && (yield* canUpdate(site, identity))) {
       const isOwner = isSameEmail(site.createdByEmail, identity.email);
-      const viewers = isOwner
-        ? yield* db.all<{ email: string }>(
-            "SELECT email FROM site_viewers WHERE site_slug = ? ORDER BY email",
-            site.slug,
-          )
-        : null;
+      const viewers = isOwner ? yield* invitations(site.slug) : null;
       suggestedSite = {
         slug: site.slug,
         kind: site.kind,
@@ -312,7 +315,8 @@ export const describeDraft = Effect.fn("describeDraft")(function* (identity: Ide
         isOwner,
         ...(viewers && {
           visibility: site.visibility,
-          viewerEmails: viewers.map((row) => row.email),
+          ...viewers,
+          everyoneCanEdit: Boolean(site.everyoneCanEdit),
         }),
       };
     } else if (site && draft.slug) {
@@ -395,7 +399,7 @@ export const serveDraftFile = Effect.fn("serveDraftFile")(function* (
 
 /**
  * POST /api/drafts/:id — publishes a draft.
- * - replace: true publishes a new version of a nap the person can view. Only the owner may
+ * - replace: true publishes a new version of a nap the person can edit. Only the owner may
  *   change its title or who can view it at the same time.
  * - Otherwise it creates a new nap, at a chosen name (`slug`) or else a random id in the frame,
  *   or a name made from the title on its own host.
@@ -410,6 +414,8 @@ export const claimDraft = Effect.fn("claimDraft")(function* (
     replace?: unknown;
     visibility?: unknown;
     emails?: unknown;
+    editors?: unknown;
+    everyoneCanEdit?: unknown;
   },
 ) {
   const draft = yield* getDraft(id);
@@ -431,7 +437,10 @@ export const claimDraft = Effect.fn("claimDraft")(function* (
     : replace
       ? null
       : DEFAULT_ACCESS;
-  const viewerEmails = visibility === "selected" ? normalizeEmails(body.emails) : [];
+  const editors = normalizeEmails(body.editors);
+  const viewerEmails = [...new Set([...normalizeEmails(body.emails), ...editors])].filter(
+    (email) => !isSameEmail(email, identity.email),
+  );
   if (visibility === "selected" && viewerEmails.length === 0) {
     return yield* fail(400, "Add at least one person");
   }
@@ -446,14 +455,14 @@ export const claimDraft = Effect.fn("claimDraft")(function* (
   let type: NapType | null = isNapType(draft.napType) ? draft.napType : null;
   if (replace) {
     existing = requestedSlug ? yield* getTargetSite(requestedSlug) : null;
-    if (!existing || !(yield* canUpdate(existing, identity))) {
+    if (!existing || !(yield* canViewSite(existing, identity.email)))
+      return yield* fail(403, "You can only update naps you can edit");
+    yield* requireEditor(existing, identity.email);
+    if (existing.sourceRepo)
       return yield* fail(
         403,
-        existing?.sourceRepo
-          ? "This nap's source is in a Nap source repo. Ask the agent to push and publish instead."
-          : "You can only update naps you can view",
+        "This nap's source is in a Nap source repo. Ask the agent to push and publish instead.",
       );
-    }
     if (!isSameEmail(existing.createdByEmail, identity.email)) {
       // Only the owner changes who can view it, renames it, or changes its type.
       visibility = null;
@@ -523,26 +532,31 @@ export const claimDraft = Effect.fn("claimDraft")(function* (
     );
     const accessRows = visibility
       ? [
-          sql("UPDATE sites SET visibility = ? WHERE slug = ?", visibility, target),
-          sql("DELETE FROM site_viewers WHERE site_slug = ?", target),
-          ...viewerEmails.map((email) =>
-            sql("INSERT INTO site_viewers (site_slug, email) VALUES (?, ?)", target, email),
+          sql(
+            "UPDATE sites SET visibility = ?, everyone_can_edit = ? WHERE slug = ?",
+            visibility,
+            Number(visibility === "everyone" && body.everyoneCanEdit === true),
+            target,
           ),
+          sql("DELETE FROM site_viewers WHERE site_slug = ?", target),
+          ...invitationRows(target, { visibility, emails: viewerEmails, editors }),
         ]
       : [];
 
     if (existing) {
       const updated = yield* db.run(
         `UPDATE sites
-         SET title = ?, type = COALESCE(?, type), updated_by_email = ?, current_version = ?,
+         SET title = COALESCE(?, title), type = COALESCE(?, type), updated_by_email = ?, current_version = ?,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         WHERE slug = ? AND current_version = ? AND management_type = 'direct'`,
-        title,
+         WHERE slug = ? AND current_version = ? AND management_type = 'direct'
+           AND created_by_email = ? AND ${editPermission("?3")}`,
+        isSameEmail(existing.createdByEmail, identity.email) ? title : null,
         type,
         identity.email,
         version,
         target,
         existing.currentVersion,
+        existing.createdByEmail,
       );
       if (updated.changes !== 1) {
         return yield* fail(409, "It changed while you were here. Reload and try again.");
@@ -582,7 +596,7 @@ export const claimDraft = Effect.fn("claimDraft")(function* (
     ),
   );
 
-  if (visibility === "selected") yield* notifyNewViewers(identity.email, target);
+  if (visibility && viewerEmails.length) yield* notifyNewViewers(identity.email, target);
 
   return json({
     ok: true,

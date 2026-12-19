@@ -26,13 +26,15 @@ import { napTypeOf, parseNapType } from "~/lib/nap-types";
 import { publishFiles, type PublishedNap } from "~/lib/publish";
 import {
   canViewSite,
+  editPermission,
+  type SiteAccess,
   isSameEmail,
   isVisibility,
   normalizeEmail,
   type Visibility,
 } from "~/lib/site-access";
 import { isSafePath, napShape, normalizePath, readUpload, rejectLargeBody } from "~/lib/uploads";
-import { createSource, describeSource, mintSourceToken, SOURCE_BRANCH } from "~/lib/sources";
+import { createSource, describeSource, napSourceToken, SOURCE_BRANCH } from "~/lib/sources";
 import { listVersions, restoreVersion } from "~/lib/versions";
 import { handleAppsApi, handleSigningApi } from "~/lib/apps";
 import { handleSiteDataRequest } from "~/lib/site-data";
@@ -73,7 +75,7 @@ import { Storage } from "~/server/storage";
  * The agent API at <root>/_nap/api/*. Access bypasses this path, so every route except
  * sign-in, the instructions, and the publish script needs an agent token. A token acts as the
  * person who signed it in, with less power: it can publish new naps (private unless it sets
- * `access`), publish and restore versions of any nap that person can view, and comment on naps
+ * `access`), publish and restore versions of any nap that person can edit, and comment on naps
  * they can view. On a nap someone else owns, it must send the live version it read, so
  * it cannot overwrite a change it has not seen. It cannot change access, rename, or delete
  * anything. The owner does that in Nap.
@@ -91,6 +93,8 @@ type NapRow = {
   title: string;
   currentVersion: string;
   visibility: Visibility;
+  canEdit: number;
+  everyoneCanEdit: number;
   listed: number;
   toolbar: number;
   sourceRepo: string | null;
@@ -101,7 +105,7 @@ type NapRow = {
 
 const NAP_COLUMNS = `slug, kind, type, title, current_version AS currentVersion, visibility, listed, toolbar,
   source_repo AS sourceRepo, created_by_email AS createdByEmail,
-  created_at AS createdAt, updated_at AS updatedAt`;
+  created_at AS createdAt, updated_at AS updatedAt, everyone_can_edit AS everyoneCanEdit, ${editPermission("?1")} AS canEdit`;
 
 const markdown = (text: string) =>
   new Response(text, { headers: { "content-type": "text/markdown; charset=utf-8", ...noStore } });
@@ -160,7 +164,13 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
   const describe = (row: NapRow) => ({
     id: row.slug,
     owner: row.createdByEmail,
-    role: isSameEmail(row.createdByEmail, agent.email) ? "owner" : "editor",
+    role: isSameEmail(row.createdByEmail, agent.email)
+      ? "owner"
+      : row.canEdit
+        ? "editor"
+        : "viewer",
+    canEdit: Boolean(row.canEdit),
+    everyoneCanEdit: Boolean(row.everyoneCanEdit),
     // kind is the older field for the serving mode: "artifact" (Nap's frame) or "site" (its own host).
     kind: row.kind,
     ownHost: row.kind === "site",
@@ -193,7 +203,7 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
   if (path === "/people" && method === "GET") return yield* peopleResponse(request);
 
   // The person's own naps and naps shared with them by name. Naps shared with everyone are not
-  // listed, but an agent can still read and update one by id.
+  // listed, but an agent can still look one up by id.
   if (path === "/naps" && method === "GET") {
     const results = yield* db.all<NapRow>(
       `SELECT ${NAP_COLUMNS} FROM sites
@@ -250,7 +260,7 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
     const body = yield* readJsonObject(request);
     if (body.platform === "android") {
       const token = typeof body.token === "string" ? body.token.trim() : "";
-      if (!/^[A-Za-z0-9_:\-]{20,4096}$/.test(token))
+      if (!/^[A-Za-z0-9_:-]{20,4096}$/.test(token))
         return yield* failNoStore(400, "Give the Firebase Cloud Messaging token");
       if (method === "DELETE") {
         yield* removeTarget(agent.email, token);
@@ -327,7 +337,11 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
   const rest = napMatch[2] ?? "";
 
   // Agents see what the person can view. Everything else is "not found".
-  const nap = yield* db.first<NapRow>(`SELECT ${NAP_COLUMNS} FROM sites WHERE slug = ?`, slug);
+  const nap = yield* db.first<NapRow>(
+    `SELECT ${NAP_COLUMNS} FROM sites WHERE slug = ?2`,
+    agent.email,
+    slug,
+  );
   if (!nap || !(yield* canViewSite(nap, agent.email))) return yield* failNoStore(404, "Not found");
 
   if (rest === "" && method === "GET") return json({ nap: describe(nap) }, { headers: noStore });
@@ -425,17 +439,9 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
     );
   }
   if (rest === "/source/token" && method === "POST") {
-    if (!nap.sourceRepo) {
-      return yield* failNoStore(404, "This nap has no source repo", { code: "no_source_repo" });
-    }
     const params = yield* readParams(request, url);
-    const scope = params.access ?? "write";
-    if (scope !== "read" && scope !== "write") {
-      return yield* failNoStore(400, 'access must be "read" or "write"');
-    }
-    // Anyone who can publish a version may push. Publishing still checks the commit.
-    const access = yield* mintSourceToken(nap.sourceRepo, scope);
-    yield* logSourceAccess(agent, nap.slug, access.repo, scope);
+    const access = yield* napSourceToken(nap, agent.email, params.access);
+    yield* logSourceAccess(agent, nap.slug, access.repo, access.scope);
     return json({ source: access }, { headers: noStore });
   }
 
@@ -500,10 +506,18 @@ const publish = Effect.fnUntraced(function* (
     "expectedVersion",
     "access",
     "emails",
+    "editors",
+    "everyoneRole",
     "sourceCommit",
   ]);
 
-  const access = yield* parseAccess(fields.access, fields.emails, targetSlug);
+  const access = yield* parseAccess(
+    fields.access,
+    fields.emails,
+    targetSlug,
+    fields.editors,
+    fields.everyoneRole,
+  );
   const { kind, slug } = yield* newNapShape(fields);
   const type = yield* napTypeField(fields.type);
 
@@ -578,7 +592,13 @@ const startUpload = Effect.fnUntraced(function* (request: Request, url: URL, age
   const emails = Array.isArray(body.emails) ? body.emails.join(",") : field("emails");
 
   const targetSlug = slugify(field("id")) || null;
-  const access = yield* parseAccess(field("access"), emails, targetSlug);
+  const access = yield* parseAccess(
+    field("access"),
+    emails,
+    targetSlug,
+    Array.isArray(body.editors) ? body.editors.join(",") : field("editors"),
+    field("everyoneRole"),
+  );
   const shape = yield* newNapShape({
     kind: field("kind"),
     ownHost: Predicate.isBoolean(body.ownHost) ? body.ownHost : field("ownHost"),
@@ -629,8 +649,10 @@ function parseAccess(
   rawAccess: string,
   rawEmails: string,
   targetSlug: string | null,
-): Effect.Effect<{ visibility: Visibility; emails: Array<string> } | null, HttpError> {
-  if (!rawAccess && !rawEmails) return Effect.succeed(null);
+  rawEditors: string,
+  everyoneRole: string,
+): Effect.Effect<SiteAccess | null, HttpError> {
+  if (!rawAccess && !rawEmails && !rawEditors && !everyoneRole) return Effect.succeed(null);
   if (targetSlug) {
     return failNoStore(
       400,
@@ -641,22 +663,25 @@ function parseAccess(
   if (!isVisibility(visibility)) {
     return failNoStore(400, 'access must be "private", "everyone", or "selected"');
   }
-  if (visibility !== "selected") {
-    if (rawEmails) return failNoStore(400, 'emails only works with access="selected"');
-    return Effect.succeed({ visibility, emails: [] });
-  }
-  const parts = rawEmails
-    .split(/[\s,]+/)
-    .map((value) => value.trim())
-    .filter(Boolean);
-  const emails = [...new Set(parts.map(normalizeEmail))];
-  if (emails.length === 0 || emails.includes("")) {
-    return failNoStore(
-      400,
-      'access="selected" needs emails: a comma-separated list of valid addresses',
-    );
-  }
-  return Effect.succeed({ visibility, emails });
+  if (everyoneRole && (visibility !== "everyone" || !["viewer", "editor"].includes(everyoneRole)))
+    return failNoStore(400, 'Use everyoneRole="viewer" or "editor" with access="everyone"');
+  if (visibility === "private" && (rawEmails || rawEditors))
+    return failNoStore(400, "A private nap cannot have invited people");
+  const addresses = (raw: string) =>
+    raw
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(normalizeEmail);
+  const editors = addresses(rawEditors);
+  const emails = [...new Set([...addresses(rawEmails), ...editors])];
+  if (emails.includes("") || (visibility === "selected" && !emails.length))
+    return failNoStore(400, "Provide valid addresses in emails or editors");
+  return Effect.succeed({
+    visibility,
+    emails,
+    editors,
+    everyoneCanEdit: everyoneRole === "editor",
+  });
 }
 
 function publishedBody(
@@ -683,8 +708,8 @@ function publishedBody(
 const ACCESS_NOTES: Record<Visibility, string> = {
   private:
     "Only the owner can see it. Tell the user to share it with the Share button on the page before they send the link to anyone.",
-  selected: "The owner and the people they invited can see it and publish new versions.",
-  everyone: `${EVERYONE_LABEL} can see it and publish new versions.`,
+  selected: "The owner and the people they invited can see it.",
+  everyone: `${EVERYONE_LABEL} can see it.`,
 };
 
 const listFiles = Effect.fnUntraced(function* (slug: string, version: string) {

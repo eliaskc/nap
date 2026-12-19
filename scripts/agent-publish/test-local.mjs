@@ -226,7 +226,7 @@ try {
   assert.equal(
     (await claim(byStranger.id, { replace: true, slug: artifact.slug }, STRANGER)).status,
     403,
-    "only people who can view it can update",
+    "only editors can update",
   );
   const updated = await claim(third.id, {
     replace: true,
@@ -241,6 +241,15 @@ try {
   const fourth = await uploadDraft("", "<h1>v4</h1>", OTHER);
   const asInvitee = (await call(`/api/drafts/${fourth.id}`, { headers: as(OTHER) })).json;
   assert.equal(asInvitee.suggestedSite, null, "a draft without replaces suggests nothing");
+  const denied = await claim(fourth.id, { replace: true, slug: artifact.slug }, OTHER);
+  assert.equal(denied.status, 403, denied.text);
+  assert.ok(denied.json.error.includes(OWNER));
+  const promote = await call(`/api/sites/${artifact.slug}/access`, {
+    method: "PATCH",
+    ...jsonBody({ visibility: "selected", editors: [OTHER.toUpperCase()] }),
+    headers: { "content-type": "application/json", ...as(OWNER) },
+  });
+  assert.equal(promote.status, 200, promote.text);
   const byInvitee = await claim(
     fourth.id,
     { replace: true, slug: artifact.slug, title: "Renamed", visibility: "everyone" },

@@ -1,7 +1,15 @@
 import { Effect } from "effect";
 import { DEFAULT_ACCESS } from "~/lib/deployment-text";
 import { objectKey, type Identity } from "~/lib/nap-server";
-import { canViewSite, isSameEmail, type Visibility } from "~/lib/site-access";
+import {
+  canViewSite,
+  requireEditor,
+  editPermission,
+  invitationRows,
+  type SiteAccess,
+  isSameEmail,
+  type Visibility,
+} from "~/lib/site-access";
 import {
   checkFiles,
   contentTypeForPath,
@@ -25,7 +33,7 @@ import { Storage, tryStorage } from "~/server/storage";
 export type PublishInput = PublishTargetInput & {
   files: Array<IncomingFile>;
   /** New naps only. Without it, a new nap is private. Updates never change access. */
-  access?: { visibility: Visibility; emails: Array<string> };
+  access?: SiteAccess;
   source: VersionSource;
   client?: string;
   message?: string;
@@ -73,7 +81,7 @@ export type PublishTargetInput = {
   /** Publish a new version of this nap. Without it, create a new nap. */
   targetSlug?: string | null;
   /**
-   * Anyone who can view a nap may publish a new version of it. With this set, someone other than
+   * Editors may publish a new version of it. With this set, someone other than
    * the owner must also send `expectedCurrentVersion`, so an agent cannot overwrite a nap it has
    * not read first.
    */
@@ -127,6 +135,7 @@ export const resolvePublishTarget = Effect.fn("resolvePublishTarget")(function* 
     if (!existing || !(yield* canViewSite(existing, identity.email))) {
       return yield* fail(404, "Not found");
     }
+    yield* requireEditor(existing, identity.email);
     const isOwner = isSameEmail(existing.createdByEmail, identity.email);
     if (input.requireExpectedVersion && !isOwner && !input.expectedCurrentVersion) {
       return yield* fail(
@@ -218,7 +227,7 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
     version: string;
     fileCount: number;
     totalBytes: number;
-    access?: { visibility: Visibility; emails: Array<string> };
+    access?: SiteAccess;
     source: VersionSource;
     client?: string;
     message?: string;
@@ -251,15 +260,17 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
       versionRow,
       sql(
         `UPDATE sites
-         SET title = ?, type = COALESCE(?, type), updated_by_email = ?, current_version = ?,
+         SET title = COALESCE(?, title), type = COALESCE(?, type), updated_by_email = ?, current_version = ?,
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         WHERE slug = ? AND current_version = ? AND management_type = 'direct'`,
-        title,
+         WHERE slug = ? AND current_version = ? AND management_type = 'direct'
+           AND created_by_email = ? AND ${editPermission("?3")}`,
+        isSameEmail(existing.createdByEmail, identity.email) ? title : null,
         target.type,
         identity.email,
         version,
         slug,
         existing.currentVersion,
+        existing.createdByEmail,
       ),
     ]);
     if (updated.changes !== 1) {
@@ -268,15 +279,15 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
       return yield* changedMeanwhile();
     }
   } else {
-    const access = input.access ?? { visibility: DEFAULT_ACCESS, emails: [] };
+    const access: SiteAccess = input.access ?? { visibility: DEFAULT_ACCESS, emails: [] };
     const sortOrder = yield* nextSortOrder;
     yield* db
       .batch([
         sql(
           `INSERT INTO sites (slug, kind, type, title, created_by_email, updated_by_email,
                               current_version, sort_order, theme_json, visibility, listed, toolbar,
-                              source_repo)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+                              source_repo, everyone_can_edit)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
           slug,
           kind,
           type,
@@ -289,11 +300,10 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
           access.visibility,
           kind === "artifact" ? 1 : 0,
           sourceRepo,
+          Number(access.everyoneCanEdit ?? false),
         ),
         versionRow,
-        ...(access.visibility === "selected" ? access.emails : []).map((email) =>
-          sql("INSERT INTO site_viewers (site_slug, email) VALUES (?, ?)", slug, email),
-        ),
+        ...invitationRows(slug, access),
       ])
       .pipe(
         Effect.catchIf(
@@ -302,7 +312,7 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
         ),
       );
     visibility = access.visibility;
-    if (visibility === "selected") yield* notifyNewViewers(identity.email, slug);
+    if (access.emails.length) yield* notifyNewViewers(identity.email, slug);
   }
 
   return {

@@ -1,3 +1,4 @@
+import { canEditSite } from "~/lib/site-access";
 import { meResponse, peopleResponse } from "~/lib/welcome";
 import { NAP_NAME } from "~/nap.config";
 import { Effect } from "effect";
@@ -551,7 +552,11 @@ const handleArtifactVersionsRequest = Effect.fnUntraced(function* (slug: string,
       slug,
     );
     return json(
-      { versions: yield* listVersions(slug), hasSource: Boolean(site?.hasSource) },
+      {
+        versions: yield* listVersions(slug),
+        canEdit: yield* canEditSite(slug, identity.email),
+        hasSource: Boolean(site?.hasSource),
+      },
       { headers: noStore },
     );
   }

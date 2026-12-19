@@ -15,6 +15,7 @@ type NapRow = {
   viewCount: number;
   lastViewedAt: string | null;
   visibility: string;
+  everyoneCanEdit: number;
   listed: number;
   toolbar: number;
   kind: SiteKind;
@@ -39,7 +40,7 @@ export const rekeyNap = Effect.fn("rekeyNap")(function* (
   const nap = yield* db.first<NapRow>(
     `SELECT slug, title, created_by_email AS createdByEmail, current_version AS currentVersion,
             sort_order AS sortOrder, theme_json AS themeJson, created_at AS createdAt,
-            view_count AS viewCount, last_viewed_at AS lastViewedAt, visibility, listed, toolbar,
+            view_count AS viewCount, last_viewed_at AS lastViewedAt, visibility, everyone_can_edit AS everyoneCanEdit, listed, toolbar,
             kind, type, source_repo AS sourceRepo
      FROM sites WHERE slug = ? AND management_type = 'direct'`,
     from,
@@ -53,9 +54,9 @@ export const rekeyNap = Effect.fn("rekeyNap")(function* (
     sql(
       `INSERT INTO sites (
          slug, title, created_by_email, updated_by_email, current_version, sort_order,
-         theme_json, created_at, updated_at, view_count, last_viewed_at, visibility,
+         theme_json, created_at, updated_at, view_count, last_viewed_at, visibility, everyone_can_edit,
          listed, toolbar, kind, type, source_repo
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       to,
       options.title ?? nap.title,
       nap.createdByEmail,
@@ -67,6 +68,7 @@ export const rekeyNap = Effect.fn("rekeyNap")(function* (
       nap.viewCount,
       nap.lastViewedAt,
       nap.visibility,
+      nap.everyoneCanEdit,
       nap.listed,
       nap.toolbar,
       options.kind ?? nap.kind,

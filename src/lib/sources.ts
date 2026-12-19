@@ -1,3 +1,4 @@
+import { requireEditor } from "~/lib/site-access";
 import { Effect, Predicate, Schema } from "effect";
 import { SourceNamespaceBinding, type SourceNamespace, type SourceRepo } from "~/server/bindings";
 import { Database } from "~/server/database";
@@ -234,6 +235,21 @@ export const describeSource = Effect.fn("describeSource")(function* (site: {
     liveCommit,
     inSync: head !== null && head === liveCommit,
   };
+});
+
+/** The caller has already checked that this person may view the nap. */
+export const napSourceToken = Effect.fn("napSourceToken")(function* (
+  site: { slug: string; createdByEmail: string; sourceRepo: string | null; canEdit: number },
+  email: string,
+  requested?: string,
+) {
+  if (!site.sourceRepo)
+    return yield* failNoStore(404, "This nap has no source repo", { code: "no_source_repo" });
+  const scope = requested ?? (site.canEdit ? "write" : "read");
+  if (scope !== "write" && scope !== "read")
+    return yield* failNoStore(400, 'access must be "read" or "write"');
+  if (scope === "write") yield* requireEditor(site, email);
+  return yield* mintSourceToken(site.sourceRepo, scope);
 });
 
 /** A short-lived token for one repo. Read clones and fetches; write also pushes. */

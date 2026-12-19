@@ -80,7 +80,7 @@ const tellNewViewers = Effect.fn("tellNewViewers")(function* (sharerEmail: strin
      FROM sites WHERE slug = ?`,
     slug,
   );
-  if (!nap || nap.visibility !== "selected") return;
+  if (!nap || nap.visibility === "private") return;
 
   const fresh = yield* db.all<{ email: string }>(
     `SELECT DISTINCT lower(v.email) AS email FROM site_viewers v

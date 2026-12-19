@@ -10,7 +10,14 @@ import {
 } from "~/lib/publish";
 import { isNapType, napTypeOf, type NapType } from "~/lib/nap-types";
 import { presignPut } from "~/lib/r2-presign";
-import { isSameEmail, type Visibility } from "~/lib/site-access";
+import {
+  isSameEmail,
+  getSiteOwner,
+  canViewSite,
+  requireEditor,
+  type SiteAccess,
+  type Visibility,
+} from "~/lib/site-access";
 import {
   checkSourceCommit,
   createUploadSource,
@@ -71,7 +78,7 @@ export type StartDirectUploadInput = {
   title?: string;
   /** The nap's type. New naps without one are pages; updates without one keep theirs. */
   type?: NapType;
-  access?: { visibility: Visibility; emails: Array<string> } | null;
+  access?: SiteAccess | null;
   source: DirectUploadSource;
   client?: string;
   message?: string;
@@ -323,7 +330,7 @@ export const startDirectUpload = Effect.fn("startDirectUpload")(function* (
       input.requireExpectedVersion ? 1 : 0,
       target.existing ? (input.expectedCurrentVersion ?? target.existing.currentVersion) : null,
       target.existing ? null : (input.access?.visibility ?? DEFAULT_ACCESS),
-      JSON.stringify(input.access?.visibility === "selected" ? input.access.emails : []),
+      JSON.stringify(input.access ?? []),
       files.length,
       totalBytes,
       expiresAt,
@@ -383,6 +390,13 @@ export const signDirectUploadPage = Effect.fn("signDirectUploadPage")(function* 
   offset: number,
 ) {
   const row = yield* openUpload(identity, uploadId, source);
+  if (!row.creates) {
+    const slug = row.siteSlug;
+    const site = yield* getSiteOwner(slug);
+    if (!site || !(yield* canViewSite({ ...site, slug }, identity.email)))
+      return yield* failNoStore(404, "Not found");
+    yield* requireEditor({ ...site, slug }, identity.email);
+  }
   if (!Number.isSafeInteger(offset) || offset < 0 || offset >= row.fileCount) {
     return yield* failNoStore(400, `offset must be a whole number from 0 to ${row.fileCount - 1}`);
   }
@@ -468,6 +482,8 @@ export const commitDirectUpload = Effect.fn("commitDirectUpload")(function* (
     }
   }
 
+  // Older uploads staged only the array of viewer addresses.
+  const staged = JSON.parse(row.viewerEmails) as SiteAccess | Array<string>;
   const publish = Effect.gen(function* () {
     let target: PublishTarget;
     if (created) {
@@ -491,7 +507,9 @@ export const commitDirectUpload = Effect.fn("commitDirectUpload")(function* (
       fileCount: row.fileCount,
       totalBytes: row.totalBytes,
       access: row.visibility
-        ? { visibility: row.visibility, emails: JSON.parse(row.viewerEmails) as Array<string> }
+        ? Array.isArray(staged)
+          ? { visibility: row.visibility, emails: staged }
+          : staged
         : undefined,
       source: row.source,
       client: row.client,

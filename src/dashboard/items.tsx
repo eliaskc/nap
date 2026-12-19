@@ -7,12 +7,12 @@ import { formatCount, formatViews } from "~/dashboard/format";
 import { AccessIcon, KindIcon, KindTile, Preview, SourceIcon, TypeLabel } from "~/dashboard/kinds";
 import { cn } from "~/lib/utils";
 
-/** Drop files on an item you own to publish a new version of it. */
+/** Drop files on an item you can edit to publish a new version of it. */
 function useDropTarget(item: Item) {
   const actions = useActions();
   const [over, setOver] = React.useState(false);
   const site = item.site;
-  if (!site || !item.mine || site.hasSource) return { over: false, props: {} };
+  if (!site || !site.canEdit || site.hasSource) return { over: false, props: {} };
   const stop = (event: React.DragEvent) => {
     event.preventDefault();
     event.stopPropagation();

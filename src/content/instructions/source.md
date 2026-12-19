@@ -35,12 +35,12 @@ In a clone that `clone` made, or that publishing with `--source` pushed from, us
 ## Rules
 
 - Keep the repo self-contained: a lockfile, the build command in package.json, a .gitignore for node_modules and build output, and a short README that says how to build.
-- Never commit secrets or .env files. Everyone who can view the nap can read and push to the repo.
+- Never commit secrets or .env files. Viewers can read the repo. Only editors and the owner can push.
 - Restoring an old version in Nap does not change the repo. To undo for good, revert in the repo and publish.
 - A source folder inside a bigger repo: split it out (`git subtree split --prefix=<folder> -b <branch>`), create the repo with `node nap-publish.mjs source <id> --create`, run `setup <id>` in the repo, push the branch to main, and publish with `--source-commit`.
 
 ## Without the script
 
-- `POST /_nap/api/naps/<id>/source/token` with `{"access":"write"}` (or "read") returns `source.remote` and `source.token`. Send the token as a header, never in the URL or a file:
+- `POST /_nap/api/naps/<id>/source/token` with `{"access":"write"}` (or "read") returns `source.remote` and `source.token`. Omit access for the highest allowed scope (read for viewers). Send the token as a header, never in the URL or a file:
   `git -c http.extraHeader="Authorization: Bearer <token>" -c credential.helper= clone <remote>`
 - A new nap gets its repo with its first direct upload: add `"createSource": true` and `"sourceCommit"` to `POST /_nap/api/uploads`. The response has `source.remote` and `source.token`; push the commit to main, PUT the files, and POST to commitUrl. Send `sourceCommit` as a field with every publish.

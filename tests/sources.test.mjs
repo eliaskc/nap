@@ -22,8 +22,14 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { checkSourceCommit, createSource, describeSource, isAncestor, mintSourceToken } =
-  await import("../src/lib/sources.ts");
+const {
+  checkSourceCommit,
+  createSource,
+  describeSource,
+  isAncestor,
+  mintSourceToken,
+  napSourceToken,
+} = await import("../src/lib/sources.ts");
 const { publishFiles } = await import("../src/lib/publish.ts");
 const { restoreVersion } = await import("../src/lib/versions.ts");
 const { runNap } = await import("../src/server/runtime.ts");
@@ -299,7 +305,12 @@ test("a site with a source repo only publishes the head of main, containing the 
   assert.equal(dropped.liveCommit, sha(1));
   assert.equal(site(sqlite).currentVersion, v2);
 
-  // Someone else publishes: they still need the live version they read.
+  const viewer = await publish(env, { email: OTHER, sourceCommit: sha(3), expected: v2 });
+  assert.equal(viewer.status, 403);
+  sqlite.exec(
+    `INSERT INTO site_viewers(site_slug,email,role) VALUES ('elo','${OTHER.toUpperCase()}','editor')`,
+  );
+  // Editors still need the live version they read.
   SOURCES.commit(repo, sha(3), [sha(1)]);
   result = await publish(env, { email: OTHER, sourceCommit: sha(3) });
   assert.equal((await result.json()).code, "expected_version_required");
@@ -608,4 +619,42 @@ test("direct uploads take 10 GB, with up to 4 GB a file", async () => {
   ]);
   assert.equal(one.status, 413);
   assert.match((await one.json()).error, /big\.bin is larger than 4 GB/);
+});
+
+test("editor migration preserves existing collaborators and defaults everyone else to viewing", () => {
+  const sqlite = database({ until: "0041_editors.sql" });
+  sqlite.exec(`INSERT INTO profiles(email) VALUES ('Owner@x.com'),('owner@x.com'),('SAM@x.com');
+ INSERT INTO sites(slug,title,created_by_email,updated_by_email,current_version,sort_order,visibility)
+ VALUES ('open','Open','owner@x.com','owner@x.com','a',1,'everyone'), ('team','Team','owner@x.com','owner@x.com','b',2,'selected'), ('mine','Mine','owner@x.com','owner@x.com','c',3,'private');
+ INSERT INTO site_viewers(site_slug,email) VALUES ('team','sam@x.com'),('team','leo@x.com');
+ INSERT INTO versions(id,site_slug,uploaded_by_email,file_count,total_bytes) VALUES ('a','open','SAM@x.com',1,1),('a2','open','SAM@x.com',1,1),('a3','open','Owner@x.com',1,1),('b','team','SAM@x.com',1,1),('c','mine','SAM@x.com',1,1);`);
+  sqlite.exec(readFileSync("migrations/0041_editors.sql", "utf8"));
+  assert.deepEqual(
+    sqlite
+      .prepare("SELECT site_slug,email,role FROM site_viewers ORDER BY site_slug,email")
+      .all()
+      .map((row) => Object.values(row)),
+    [
+      ["open", "sam@x.com", "editor"],
+      ["team", "leo@x.com", "viewer"],
+      ["team", "sam@x.com", "editor"],
+    ],
+  );
+  assert.equal(sqlite.prepare("SELECT sum(everyone_can_edit) AS count FROM sites").get().count, 0);
+  sqlite.close();
+});
+
+test("viewers can fetch source but cannot request write tokens", async () => {
+  const { env, sqlite, SOURCES } = setup();
+  await call(env, createSource(site(sqlite)));
+  const nap = { ...site(sqlite), createdByEmail: OWNER, canEdit: 0 };
+  assert.equal((await call(env, napSourceToken(nap, OTHER))).scope, "read");
+  const count = SOURCES.tokens.length;
+  assert.equal((await call(env, napSourceToken(nap, OTHER, "write"))).status, 403);
+  assert.equal(SOURCES.tokens.length, count);
+  sqlite.exec("UPDATE sites SET everyone_can_edit=1");
+  assert.equal(
+    (await call(env, napSourceToken({ ...nap, canEdit: 1 }, OTHER, "write"))).scope,
+    "write",
+  );
 });

@@ -1,3 +1,4 @@
+import { editPermission } from "~/lib/edit-permission";
 import { env } from "cloudflare:workers";
 import { Effect } from "effect";
 import { napTypeOf, type NapType } from "~/lib/nap-types";
@@ -35,6 +36,9 @@ export type SiteRecord = {
   visibility: "everyone" | "private" | "selected";
   /** Only for the owner. Empty for everyone else. */
   viewerEmails: Array<string>;
+  editors: Array<string>;
+  everyoneCanEdit: boolean;
+  canEdit: boolean;
   /** Unused since every site shared with everyone shows on the dashboard. */
   listed: boolean;
   /** Framed under the Nap toolbar. */
@@ -122,6 +126,9 @@ export const listSites = Effect.fn("listSites")(function* (identity: Identity) {
     toolbar: number;
     invited: number;
     viewerEmails: string | null;
+    editors: string | null;
+    everyoneCanEdit: number;
+    canEdit: number;
     visitedAt: string | null;
   }>(
     `WITH mine AS (
@@ -151,12 +158,15 @@ export const listSites = Effect.fn("listSites")(function* (identity: Identity) {
            AND site_visits.email <> lower(sites.created_by_email)) AS viewCount,
         profiles.display_name AS authorDisplayName,
         profiles.username AS authorUsername,
-        sites.visibility,
+        sites.visibility, sites.everyone_can_edit AS everyoneCanEdit,
+        ${editPermission("?1")} AS canEdit,
+        CASE WHEN lower(sites.created_by_email) = lower(?1) THEN
+          (SELECT json_group_array(lower(email)) FROM site_viewers WHERE site_viewers.site_slug = sites.slug AND role='editor') END AS editors,
         sites.listed,
         sites.toolbar,
         sites.slug IN (SELECT site_slug FROM mine) AS invited,
         CASE WHEN lower(sites.created_by_email) = lower(?1) THEN
-          (SELECT group_concat(email) FROM site_viewers WHERE site_viewers.site_slug = sites.slug)
+          (SELECT json_group_array(lower(email)) FROM site_viewers WHERE site_viewers.site_slug = sites.slug)
         END AS viewerEmails,
         visits.visited_at AS visitedAt
       FROM sites
@@ -188,7 +198,10 @@ export const listSites = Effect.fn("listSites")(function* (identity: Identity) {
       authorDisplayName: row.authorDisplayName,
       authorUsername: row.authorUsername,
       visibility: row.visibility,
-      viewerEmails: row.viewerEmails ? row.viewerEmails.split(",") : [],
+      editors: row.editors ? (JSON.parse(row.editors) as Array<string>) : [],
+      everyoneCanEdit: Boolean(row.everyoneCanEdit),
+      canEdit: Boolean(row.canEdit),
+      viewerEmails: row.viewerEmails ? (JSON.parse(row.viewerEmails) as Array<string>) : [],
       listed: Boolean(row.listed),
       toolbar: Boolean(row.toolbar),
       invited: Boolean(row.invited),

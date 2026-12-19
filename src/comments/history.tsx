@@ -39,6 +39,7 @@ export type HistoryConfig = {
 export function HistoryApp({ api, frame, slot, stage, layer }: HistoryConfig) {
   const systemDark = useSystemDark();
   const [versions, setVersions] = useState<Array<Version> | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
   const [hasSource, setHasSource] = useState(false);
   const [open, setOpen] = useState(false);
   const [compare, setCompare] = useState<Version | null>(null);
@@ -56,10 +57,12 @@ export function HistoryApp({ api, frame, slot, stage, layer }: HistoryConfig) {
     const body = (await response.json().catch(() => ({}))) as {
       versions?: Array<Version>;
       hasSource?: boolean;
+      canEdit?: boolean;
       error?: string;
     };
     if (!response.ok) throw new Error(body.error || "Could not load the history");
     setVersions(body.versions ?? []);
+    setCanEdit(Boolean(body.canEdit));
     setHasSource(Boolean(body.hasSource));
   }, [api]);
 
@@ -187,7 +190,7 @@ export function HistoryApp({ api, frame, slot, stage, layer }: HistoryConfig) {
                       )}
                       <span className="truncate text-xs text-muted-foreground">{who(version)}</span>
                     </button>
-                    {!version.live && (
+                    {canEdit && !version.live && (
                       <Button
                         variant="ghost"
                         size="icon-xs"
@@ -203,7 +206,7 @@ export function HistoryApp({ api, frame, slot, stage, layer }: HistoryConfig) {
                   </li>
                 ))}
               </ul>
-              {hasSource && (
+              {canEdit && hasSource && (
                 <p className="border-t px-3 py-2 text-xs text-muted-foreground">
                   Restoring does not change the source repo.
                 </p>
@@ -233,10 +236,12 @@ export function HistoryApp({ api, frame, slot, stage, layer }: HistoryConfig) {
                 </span>
               </span>
               {error && <span className="truncate text-xs text-destructive">{error}</span>}
-              <Button size="sm" disabled={busy !== null} onClick={() => void restore(compare)}>
-                <RotateCcwIcon />
-                {busy === compare.id ? "Restoring…" : `Restore v${compare.number}`}
-              </Button>
+              {canEdit && (
+                <Button size="sm" disabled={busy !== null} onClick={() => void restore(compare)}>
+                  <RotateCcwIcon />
+                  {busy === compare.id ? "Restoring…" : `Restore v${compare.number}`}
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="icon-sm"

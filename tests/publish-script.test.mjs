@@ -281,3 +281,20 @@ test("publish.mjs read never writes outside the folder", async () => {
   assert.match(escaped.stderr, /Refusing the path \.\.\/evil\.txt/);
   assert.equal(escaped.outside, null);
 });
+
+test("publish.mjs only asks for editing when explicit", async () => {
+  const ordinary = await publishBody(["--access", "everyone"]);
+  assert.equal(ordinary.everyoneRole, undefined);
+  const invites = await publishBody([
+    "--access",
+    "selected",
+    "--emails",
+    "a@example.com",
+    "--editors",
+    "b@example.com",
+  ]);
+  assert.equal(invites.emails, "a@example.com");
+  assert.equal(invites.editors, "b@example.com");
+  const open = await publishBody(["--access", "everyone", "--everyone-role", "editor"]);
+  assert.equal(open.everyoneRole, "editor");
+});

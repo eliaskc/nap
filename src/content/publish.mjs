@@ -47,7 +47,9 @@
 //                          GET https://{{rootDomain}}/_nap/api/instructions/dashboards (or /slides).
 //                          With --update, only the owner's publish changes the type.
 //   --access who           New naps only: private, everyone, or selected. Default: {{defaultAccess}}.
-//   --emails a@x,b@x       With --access selected: who can view it.
+//   --emails a@x,b@x       Invite viewers.
+//   --editors a@x,b@x      Invite editors with --access selected or everyone.
+//   --everyone-role role   With --access everyone: viewer (default) or editor.
 //   --update <id or URL>   Publish a new version of a nap. Its URL and access stay the same.
 //                          The URL may be any of its addresses, old ones too.
 //   --expected-version v   With --update: the live version you read. Required on naps
@@ -294,7 +296,15 @@ async function publish(options) {
   if (options.name && options.slug && options.name !== options.slug) {
     throw new ExitError("Use --name, not --name and --slug.");
   }
-  if (options.update && (options.access || options.emails || name || ownHost)) {
+  if (
+    options.update &&
+    (options.access ||
+      options.emails ||
+      options.editors ||
+      options["everyone-role"] ||
+      name ||
+      ownHost)
+  ) {
     throw new ExitError(
       "--update keeps the nap's URL and access. Leave out --access, --emails, --name, and --own-host. The owner changes those in Nap.",
     );
@@ -329,6 +339,8 @@ async function publish(options) {
     body.kind = ownHost ? "site" : "artifact";
     if (name) body.name = name;
     if (options.access) body.access = options.access;
+    if (options.editors) body.editors = options.editors;
+    if (options["everyone-role"]) body.everyoneRole = options["everyone-role"];
     if (options.emails) body.emails = options.emails;
     if (local) {
       body.createSource = true;
@@ -390,8 +402,8 @@ async function publish(options) {
   const nap = committed.data;
   // Tell the user who can see it with every link you hand over.
   const who = {
-    everyone: "Everyone at {{orgName}} can see it and publish new versions.",
-    selected: "The owner and the people they invited can see it and publish new versions.",
+    everyone: "Everyone at {{orgName}} can see it.",
+    selected: "The owner and the people they invited can see it.",
     private:
       "Only the owner can see it. Tell the user to share it with the Share button on the page before they send the link to anyone.",
   };
@@ -589,7 +601,7 @@ async function read(options) {
 
 /** A Git token for the nap's source repo, and git config that sends it. */
 async function sourceAccess(token, id) {
-  const access = await api(`/naps/${id}/source/token`, { token, body: { access: "write" } });
+  const access = await api(`/naps/${id}/source/token`, { token, body: {} });
   if (!access.ok) {
     throw new ExitError(
       `No access to the source repo (${access.status}): ${access.data.error || JSON.stringify(access.data)}`,
@@ -654,7 +666,7 @@ async function gitCredential(options) {
       kind === "app"
         ? `/apps/${encodeURIComponent(id)}/source/token`
         : `/naps/${encodeURIComponent(id)}/source/token`;
-    const access = await api(path, { token, body: { access: "write" } });
+    const access = await api(path, { token, body: kind === "app" ? { access: "write" } : {} });
     if (!access.ok) throw failed(`No access to the repo of ${id} on Nap`, access);
     const [secret, query] = access.data.source.token.split("?");
     const expires = new URLSearchParams(query || "").get("expires");

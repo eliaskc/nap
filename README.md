@@ -300,8 +300,9 @@ to the clearer `ownHost`.
 
 New naps are private. The owner can invite people or open a nap
 to everyone who can sign in; Cloudflare Access is still the outer limit.
-Anyone who can view a nap can also publish new versions of it and restore
-old ones (`canViewSite` in `src/lib/site-access.ts`). Versions are immutable,
+Sharing grants view access by default. The owner can make individuals or everyone editors.
+The owner and editors can publish new versions and restore
+old ones (`requireEditor` in `src/lib/site-access.ts`). Versions are immutable,
 so a bad upload is one restore away. Only the owner changes who can view it,
 its settings, its URL, or its owner, or deletes it. A transfer goes only to
 someone who has used Nap, and the previous owner stays invited.
@@ -604,7 +605,7 @@ so agents always pass that on with the link.
 - **Tokens** (`src/lib/agent-auth.ts`). An agent signs in with a device code,
   like the OAuth device flow, and the user approves it at `/connect`, behind
   Access. D1 stores only hashes. A token acts as its owner, with less power:
-  it can publish new naps, update any nap its owner can view, and choose who
+  it can publish new naps, update any nap its owner can edit, and choose who
   can view a new nap (up to everyone who can sign in), but it cannot change
   access on an existing nap, rename, or delete them. On a nap someone else
   owns, a token must send the
@@ -690,7 +691,7 @@ agent → local build → publish with sourceCommit → Nap checks the commit �
 ```
 
 - **Tokens.** The agent API mints read or write tokens for one repo that last
-  15 minutes, for anyone who can view the nap. Only the owner adds a repo to
+  15 minutes. Viewers get read access; owners and editors can push. Only the owner adds a repo to
   an existing nap. A new nap can get its repo with its first direct upload
   (`createSource`), so its first version is built from a commit; the upload
   holds the repo until it is committed, and an expired upload deletes it.

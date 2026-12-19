@@ -140,7 +140,10 @@ export function DashboardActions({
     visibility: "private",
     emails: [],
   });
+  const shareHeading = React.useRef<HTMLHeadingElement>(null);
+  const [shareStatus, setShareStatus] = React.useState("");
   const [shareError, setShareError] = React.useState("");
+  const shareSession = React.useRef({ saved: shareAccess, latest: shareAccess });
   const shareQueue = React.useRef<Promise<unknown>>(Promise.resolve());
   const [historySite, setHistorySite] = React.useState<Site | null>(null);
   const [visitorsSite, setVisitorsSite] = React.useState<Site | null>(null);
@@ -279,7 +282,9 @@ export function DashboardActions({
 
   /** Saves each change at once. Requests run in order, so the last change wins. */
   function changeShareAccess(site: Site, next: Access) {
-    const previous = shareAccess;
+    const session = shareSession.current;
+    session.latest = next;
+    setShareStatus("Saving…");
     setShareAccess(next);
     setShareError("");
     shareQueue.current = shareQueue.current
@@ -292,10 +297,14 @@ export function DashboardActions({
         });
         const body = (await response.json().catch(() => ({}))) as { error?: string };
         if (!response.ok) throw new Error(body.error ?? "Could not update access");
+        session.saved = next;
+        if (session === shareSession.current && session.latest === next) setShareStatus("Saved");
         await refresh(true);
       })
       .catch((error: unknown) => {
-        setShareAccess(previous);
+        if (session !== shareSession.current || session.latest !== next) return;
+        setShareStatus("");
+        setShareAccess(session.saved);
         setShareError(error instanceof Error ? error.message : "Could not update access");
       });
   }
@@ -334,7 +343,15 @@ export function DashboardActions({
     history: setHistorySite,
     share: (site) => {
       setSharingSite(site);
-      setShareAccess({ visibility: site.visibility, emails: site.viewerEmails });
+      setShareStatus("");
+      const access = {
+        visibility: site.visibility,
+        emails: site.viewerEmails,
+        editors: site.editors,
+        everyoneCanEdit: site.everyoneCanEdit,
+      };
+      shareSession.current = { saved: access, latest: access };
+      setShareAccess(access);
       setShareError("");
     },
     visitors: setVisitorsSite,
@@ -507,20 +524,26 @@ export function DashboardActions({
       </Dialog>
 
       <Dialog open={Boolean(sharingSite)} onOpenChange={(open) => !open && setSharingSite(null)}>
-        <DialogContent>
+        <DialogContent
+          initialFocus={shareHeading}
+          className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-md"
+        >
           <DialogHeader>
-            <DialogTitle>Share {sharingSite?.title}</DialogTitle>
-            <DialogDescription>{sharingSite && napLabel(sharingSite)}</DialogDescription>
+            <DialogTitle ref={shareHeading} tabIndex={-1} className="truncate pr-7 outline-none">
+              Share {sharingSite?.title}
+            </DialogTitle>
           </DialogHeader>
           <ShareAccess
             value={shareAccess}
             onChange={(next) => sharingSite && changeShareAccess(sharingSite, next)}
           />
-          {shareError && <p className="text-sm text-destructive">{shareError}</p>}
-          <p className="text-xs text-muted-foreground">
-            You can see who has opened it under Visitors. Nobody else can.
-          </p>
-          <DialogFooter>
+          <DialogFooter className="flex-row items-center justify-between sm:justify-between">
+            <span
+              role="status"
+              className={shareError ? "text-xs text-destructive" : "text-xs text-muted-foreground"}
+            >
+              {shareError || shareStatus}
+            </span>
             <Button onClick={() => setSharingSite(null)}>Done</Button>
           </DialogFooter>
         </DialogContent>
@@ -582,7 +605,7 @@ export function ItemMenu({
   const actions = useActions();
   const site = item.site;
   const isOwner = item.mine;
-  const canUpload = site && isOwner && !site.hasSource;
+  const canUpload = site && site.canEdit && !site.hasSource;
   return (
     <ContextMenu>
       <ContextMenuTrigger className={className} style={style}>
@@ -901,9 +924,11 @@ function VersionHistoryDialog({
         <DialogHeader>
           <DialogTitle>Version history</DialogTitle>
           <DialogDescription>
-            {site?.title} · newest first. Restore makes an earlier version live again. Access and
-            settings stay the same.
-            {site?.hasSource &&
+            {site?.title} · newest first.
+            {site?.canEdit &&
+              " Restore makes an earlier version live again. Access and settings stay the same."}
+            {site?.canEdit &&
+              site.hasSource &&
               " The source repo is not changed, so ask an agent to revert the change there too."}
           </DialogDescription>
         </DialogHeader>
@@ -942,7 +967,7 @@ function VersionHistoryDialog({
                         .join(" · ")}
                     </p>
                   </div>
-                  {!version.live && (
+                  {site?.canEdit && !version.live && (
                     <Button
                       variant="outline"
                       size="sm"

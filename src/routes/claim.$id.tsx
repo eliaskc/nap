@@ -40,13 +40,20 @@ type SuggestedSite = {
   isOwner: boolean;
   visibility?: Visibility;
   viewerEmails?: Array<string>;
+  editors?: Array<string>;
+  everyoneCanEdit?: boolean;
 };
 
 const DEFAULT: Access = { visibility: DEFAULT_ACCESS, emails: [] };
 
 function accessOf(site: SuggestedSite | null): Access {
   if (!site?.visibility) return DEFAULT;
-  return { visibility: site.visibility, emails: site.viewerEmails ?? [] };
+  return {
+    visibility: site.visibility,
+    emails: site.viewerEmails ?? [],
+    editors: site.editors,
+    everyoneCanEdit: site.everyoneCanEdit,
+  };
 }
 
 type LoadState =
@@ -122,8 +129,7 @@ function ClaimPage() {
           replace: updating,
           expectedCurrentVersion: updating ? ownedSite?.currentVersion : undefined,
           ...(!othersSite && {
-            visibility: access.visibility,
-            emails: access.visibility === "selected" ? access.emails : [],
+            ...access,
           }),
         }),
       });
@@ -298,7 +304,6 @@ function ClaimPage() {
                   )}
                   {!othersSite && (
                     <Field>
-                      <FieldLabel>Who can view</FieldLabel>
                       <ShareAccess value={access} onChange={setAccess} />
                     </Field>
                   )}

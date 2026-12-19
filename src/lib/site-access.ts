@@ -1,3 +1,4 @@
+import { editPermission } from "~/lib/edit-permission";
 import { Effect, Predicate, Schema } from "effect";
 import { ensureProfile, getIdentity, type Identity } from "~/lib/nap-server";
 import { listPeople } from "~/lib/people";
@@ -14,6 +15,7 @@ import {
   requireSameSite,
 } from "~/server/http";
 
+export { editPermission };
 export { isCrossSite } from "~/server/http";
 
 export const Visibility = Schema.Literals(["everyone", "private", "selected"]);
@@ -35,6 +37,7 @@ export function normalizeEmails(value: unknown) {
 export type SiteOwner = {
   createdByEmail: string;
   visibility: Visibility;
+  everyoneCanEdit: number;
   kind: "site" | "artifact";
   sourceRepo: string | null;
 };
@@ -42,7 +45,7 @@ export type SiteOwner = {
 export const getSiteOwner = Effect.fn("getSiteOwner")(function* (slug: string) {
   const db = yield* Database;
   return yield* db.first<SiteOwner>(
-    `SELECT created_by_email AS createdByEmail, visibility, kind,
+    `SELECT created_by_email AS createdByEmail, visibility, everyone_can_edit AS everyoneCanEdit, kind,
             source_repo AS sourceRepo
      FROM sites WHERE slug = ?`,
     slug,
@@ -53,11 +56,63 @@ export function isSameEmail(a: string, b: string) {
   return a.toLowerCase() === b.toLowerCase();
 }
 
-/**
- * Whether this person may view a nap. Anyone who can view a nap may also publish new versions
- * of it and restore old ones. Only the owner changes who can view it, its settings, its URL,
- * and its owner, or deletes it.
- */
+export type SiteAccess = {
+  visibility: Visibility;
+  emails: Array<string>;
+  editors?: Array<string>;
+  everyoneCanEdit?: boolean;
+};
+
+export const canEditSite = Effect.fn("canEditSite")(function* (slug: string, email: string) {
+  const db = yield* Database;
+  return Boolean(
+    yield* db.first(
+      `SELECT 1 FROM sites WHERE slug = ? AND ${editPermission("?")}`,
+      slug,
+      email,
+      email,
+    ),
+  );
+});
+
+/** Call after checking visibility, so the owner stays private. */
+export const requireEditor = Effect.fn("requireEditor")(function* (
+  site: { slug: string; createdByEmail: string },
+  email: string,
+) {
+  if (!(yield* canEditSite(site.slug, email))) {
+    return yield* fail(
+      403,
+      `You can view this nap but not edit it. Ask ${site.createdByEmail} to make you an editor.`,
+      { code: "editor_required" },
+    );
+  }
+});
+
+export function invitationRows(slug: string, access: SiteAccess) {
+  const editors = new Set(access.editors);
+  return access.emails.map((email) =>
+    sql(
+      "INSERT INTO site_viewers (site_slug, email, role) VALUES (?, ?, ?)",
+      slug,
+      email,
+      editors.has(email) ? "editor" : "viewer",
+    ),
+  );
+}
+
+export const invitations = Effect.fn("invitations")(function* (slug: string) {
+  const db = yield* Database;
+  const rows = yield* db.all<{ email: string; role: string }>(
+    "SELECT lower(email) AS email, role FROM site_viewers WHERE site_slug = ? ORDER BY email",
+    slug,
+  );
+  return {
+    viewerEmails: rows.map((row) => row.email),
+    editors: rows.filter((row) => row.role === "editor").map((row) => row.email),
+  };
+});
+
 export const canViewSite = Effect.fn("canViewSite")(function* (
   site: { slug: string; visibility: Visibility; createdByEmail: string },
   email: string,
@@ -80,7 +135,7 @@ export const canViewSite = Effect.fn("canViewSite")(function* (
 export const updateSiteAccess = Effect.fn("updateSiteAccess")(function* (
   identity: Identity,
   slug: string,
-  body: { visibility?: unknown; emails?: unknown },
+  body: { visibility?: unknown; emails?: unknown; editors?: unknown; everyoneCanEdit?: unknown },
 ) {
   const visibility = yield* decodeOr(
     Visibility,
@@ -93,7 +148,11 @@ export const updateSiteAccess = Effect.fn("updateSiteAccess")(function* (
     return yield* fail(403, "Only the owner can change access");
   }
 
-  const emails = normalizeEmails(body.emails);
+  const editors = normalizeEmails(body.editors);
+  const emails = [...new Set([...normalizeEmails(body.emails), ...editors])].filter(
+    (email) => !isSameEmail(email, identity.email),
+  );
+  const everyoneCanEdit = visibility === "everyone" && body.everyoneCanEdit === true;
   if (visibility === "selected" && emails.length === 0) {
     return yield* fail(400, "Add at least one person");
   }
@@ -102,20 +161,19 @@ export const updateSiteAccess = Effect.fn("updateSiteAccess")(function* (
   yield* db.batch([
     sql(
       `UPDATE sites
-       SET visibility = ?, updated_by_email = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       SET visibility = ?, everyone_can_edit = ?, updated_by_email = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE slug = ?`,
       visibility,
+      Number(everyoneCanEdit),
       identity.email,
       slug,
     ),
     sql("DELETE FROM site_viewers WHERE site_slug = ?", slug),
-    ...emails.map((email) =>
-      sql("INSERT INTO site_viewers (site_slug, email) VALUES (?, ?)", slug, email),
-    ),
+    ...invitationRows(slug, { visibility, emails, editors }),
   ]);
 
   yield* notifyNewViewers(identity.email, slug);
-  return json({ ok: true, visibility, viewerEmails: emails });
+  return json({ ok: true, visibility, viewerEmails: emails, editors, everyoneCanEdit });
 });
 
 /**
@@ -213,22 +271,15 @@ export const handleSiteAccessRequest = Effect.fn("handleSiteAccessRequest")(func
 
   if (request.method === "GET") {
     if (!isOwner) return json({ canManage: false }, { headers: noStore });
-    const db = yield* Database;
-    const [viewers, people] = yield* Effect.all(
-      [
-        db.all<{ email: string }>(
-          "SELECT email FROM site_viewers WHERE site_slug = ? ORDER BY email",
-          slug,
-        ),
-        listPeople(identity),
-      ],
-      { concurrency: "unbounded" },
-    );
+    const [viewers, people] = yield* Effect.all([invitations(slug), listPeople(identity)], {
+      concurrency: "unbounded",
+    });
     return json(
       {
         canManage: true,
         visibility: site.visibility,
-        viewerEmails: viewers.map((row) => row.email),
+        everyoneCanEdit: Boolean(site.everyoneCanEdit),
+        ...viewers,
         ...people,
       },
       { headers: noStore },

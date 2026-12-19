@@ -152,6 +152,7 @@ try {
   const created = await publish(owner, "/_nap/api/naps", "<title>Source test</title>v0", {
     slug,
     access: "everyone",
+    editors: OTHER,
   });
   assert.equal(created.status, 201, created.text);
   assert.equal(created.json.id, slug);

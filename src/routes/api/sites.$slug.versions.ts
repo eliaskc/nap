@@ -16,7 +16,7 @@ import { route } from "~/server/route";
 /**
  * GET /api/sites/:slug/versions — the version history, newest first. Anyone who can view it.
  * POST /api/sites/:slug/versions — { version, expectedCurrentVersion? } makes an earlier
- * version live again. Anyone who can view it, not for GitHub-managed sites.
+ * version live again. Editors only, except on GitHub-managed sites.
  */
 export const Route = createFileRoute("/api/sites/$slug/versions")({
   server: {

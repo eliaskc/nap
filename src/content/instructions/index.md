@@ -78,6 +78,8 @@ New naps are shared with everyone at {{orgName}}. Use `--access selected --email
 
 Access only applies when you create a nap. After that, only the owner changes it, with the Share button or in Nap.
 
+Sharing gives view access. To allow edits on a new nap, use `--editors a@x.com,b@x.com` with selected or everyone, or `--access everyone --everyone-role editor`. On an existing nap, ask the owner to make you an editor in Share.
+
 **Every time you hand over a link, say who can see it**, from the "Who can see it" line of the output. If only the owner can see it, tell the user to share it with the Share button before they send the link.
 
 ## Topics
