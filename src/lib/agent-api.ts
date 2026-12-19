@@ -470,7 +470,13 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
     if (!known) return yield* failNoStore(404, "Version not found");
 
     if (rest === "/files") return yield* listFiles(nap.slug, version);
-    const filePath = normalizePath(decodeURIComponent(rest.slice("/files/".length)));
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(rest.slice("/files/".length));
+    } catch {
+      return yield* fail(400, "Bad path");
+    }
+    const filePath = normalizePath(decoded);
     if (!isSafePath(filePath)) return yield* fail(400, "Bad path");
     const storage = yield* Storage;
     const object = yield* storage.get(objectKey(nap.slug, version, filePath));

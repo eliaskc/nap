@@ -312,7 +312,12 @@ function start(scriptSrc: string) {
 
   /** #slide-7, or #<a slide's id>. */
   function fromHash() {
-    const hash = decodeURIComponent(location.hash.slice(1));
+    let hash: string;
+    try {
+      hash = decodeURIComponent(location.hash.slice(1));
+    } catch {
+      return null;
+    }
     const numbered = /^slide-(\d+)$/.exec(hash);
     const index = numbered ? Number(numbered[1]) - 1 : names.indexOf(hash);
     return index >= 0 && index < slides.length ? index : null;
