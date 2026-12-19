@@ -91,7 +91,7 @@ export function Code({
           style={{ maxHeight, overflowY: maxHeight ? 'auto' : undefined, color: 'var(--code-fg)' }}
           tabIndex={0}
         >
-          <code className="block min-w-max">
+          <code className={cn('block', !wrap && 'min-w-max')}>
             {lines.map((toks, i) => (
               <span
                 key={i}
