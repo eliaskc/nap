@@ -9,6 +9,7 @@ import {
 } from "~/lib/channel-server";
 import type { Identity } from "~/lib/nap-server";
 import { canViewSite, viewersAmong } from "~/lib/site-data";
+import { hostSessionEmails } from "~/lib/site-live";
 import { serverFor, siteManifest } from "~/lib/site-manifest";
 import { ChannelsBinding } from "~/server/bindings";
 import { Database } from "~/server/database";
@@ -43,6 +44,11 @@ type Peer = {
   joinedAt: number;
   state: unknown;
   expiresAt?: string;
+  /**
+   * On a nap's own host, so the socket ends when the person has no live host session. Missing on
+   * sockets opened before this field existed, which keep working until they reconnect.
+   */
+  hostSession?: boolean;
   /** A watcher sees the peers and their presence but is not one: no join, no presence, no messages. */
   watch?: boolean;
   /** The channel's name. */
@@ -99,6 +105,7 @@ export class SiteChannel extends DurableObject<ChannelEnv> {
       joinedAt: Date.now(),
       state: null,
       expiresAt: request.headers.get("x-nap-expires-at") ?? undefined,
+      hostSession: request.headers.get("x-nap-host-session") === "1" || undefined,
       watch: request.headers.get("x-nap-watch") === "1" || undefined,
       channel: request.headers.get("x-nap-channel") ?? undefined,
       version: request.headers.get("x-nap-version") ?? undefined,
@@ -290,8 +297,8 @@ export class SiteChannel extends DurableObject<ChannelEnv> {
 
   /**
    * Access can change while a channel is open. At most once a minute, while messages flow,
-   * close the sockets of people who lost access or whose artifact view expired. Returns whether
-   * `current` may still send.
+   * close the sockets of people who lost access, whose artifact view expired, or whose host
+   * session ended. Returns whether `current` may still send.
    */
   private async checkAccess(current: WebSocket) {
     const now = Date.now();
@@ -302,22 +309,35 @@ export class SiteChannel extends DurableObject<ChannelEnv> {
     const slug = peers.find(Boolean)?.slug;
     if (!slug) return true;
     const emails = [...new Set(peers.map((peer) => peer?.email ?? ""))];
+    const hostEmails = [
+      ...new Set(peers.filter((peer) => peer?.hostSession).map((peer) => peer!.email)),
+    ];
+    const db = Database.make(this.env.DB);
     const allowed = await Effect.runPromise(
-      viewersAmong(slug, emails).pipe(Effect.provideService(Database, Database.make(this.env.DB))),
+      viewersAmong(slug, emails).pipe(Effect.provideService(Database, db)),
     );
+    const hosted = hostEmails.length
+      ? await Effect.runPromise(
+          hostSessionEmails(slug, hostEmails).pipe(Effect.provideService(Database, db)),
+        )
+      : new Set<string>();
     const iso = new Date(now).toISOString();
     let currentAllowed = true;
     sockets.forEach((socket, index) => {
       const peer = peers[index];
       if (!peer) return;
       const expired = peer.expiresAt && peer.expiresAt <= iso;
-      if (!expired && allowed.has(peer.email.toLowerCase())) return;
+      const here = allowed.has(peer.email.toLowerCase());
+      const lostSession = Boolean(peer.hostSession) && !hosted.has(peer.email.toLowerCase());
+      if (!expired && here && !lostSession) return;
       if (socket === current) currentAllowed = false;
-      this.depart(
-        socket,
-        expired ? 4401 : 4403,
-        expired ? "Frame token expired" : "Access changed",
-      );
+      const code = expired || (here && lostSession) ? 4401 : 4403;
+      const reason = expired
+        ? "Frame token expired"
+        : here && lostSession
+          ? "Host session expired"
+          : "Access changed";
+      this.depart(socket, code, reason);
     });
     return currentAllowed;
   }
@@ -372,7 +392,8 @@ function safeDecode(value: string) {
 
 /**
  * GET /_nap/channel/<name> with a WebSocket upgrade. For artifact frames, `identity` comes from
- * the frame token: Access does not protect that path, so its headers say nothing.
+ * the frame token: Access does not protect that path, so its headers say nothing. `hostSession`
+ * marks a socket on a nap's own host, whose host session must stay live for it to keep sending.
  * `?watch=1` watches the channel without joining it: the socket gets the peers, their presence,
  * joins, and leaves, but others never see it and it cannot send. Launchers use it to show who is
  * in a lobby.
@@ -383,6 +404,7 @@ export const handleChannelRequest = Effect.fn("handleChannelRequest")(function* 
   request: Request,
   identity: Identity,
   expiresAt?: string,
+  hostSession?: boolean,
 ) {
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
     return yield* fail(426, "Expected a WebSocket upgrade");
@@ -410,6 +432,7 @@ export const handleChannelRequest = Effect.fn("handleChannelRequest")(function* 
     headers.set("x-nap-color", person.color);
   }
   if (expiresAt) headers.set("x-nap-expires-at", expiresAt);
+  if (hostSession) headers.set("x-nap-host-session", "1");
   if (new URL(request.url).searchParams.get("watch") === "1") headers.set("x-nap-watch", "1");
   if (server) {
     headers.set("x-nap-version", server.version);

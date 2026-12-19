@@ -75,11 +75,15 @@ export class ChannelServerRunner {
   private tickRate = 0;
   private ticking = false;
 
-  constructor(
-    private readonly ctx: DurableObjectState,
-    private readonly env: ServerEnv,
-    private readonly io: ServerIo,
-  ) {}
+  private readonly ctx: DurableObjectState;
+  private readonly env: ServerEnv;
+  private readonly io: ServerIo;
+
+  constructor(ctx: DurableObjectState, env: ServerEnv, io: ServerIo) {
+    this.ctx = ctx;
+    this.env = env;
+    this.io = io;
+  }
 
   /** Whether this Nap runs channel servers at all. */
   get enabled() {

@@ -326,11 +326,19 @@ const routeRequest = Effect.fn("routeRequest")(function* (
       return yield* handleSiteFilesRequest(slug, request, url.pathname.slice("/_nap/files".length));
     }
     if (url.pathname === "/_nap/live") {
-      return yield* handleLiveRequest(slug, request, getIdentity(request));
+      return yield* handleLiveRequest(slug, request, getIdentity(request), undefined, !isLocal);
     }
     if (url.pathname.startsWith("/_nap/channel/")) {
       const name = url.pathname.slice("/_nap/channel/".length);
-      return yield* handleChannelRequest(slug, name, request, getIdentity(request));
+      return yield* handleChannelRequest(
+        slug,
+        name,
+        request,
+        getIdentity(request),
+        undefined,
+        // Local hosts have no sessions to check.
+        !isLocal,
+      );
     }
     if (url.pathname === "/_nap/rtc") {
       return yield* handleRtcRequest(slug, request, getIdentity(request));
