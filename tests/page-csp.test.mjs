@@ -1,0 +1,192 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === "~/nap.config") {
+      return next(new URL("../nap.config.ts", import.meta.url).href, context);
+    }
+    if (specifier.startsWith("~/")) {
+      return next(new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href, context);
+    }
+    return next(specifier, context);
+  },
+});
+
+globalThis.__NAP_ICON_VERSION__ = "test";
+
+const { toolbarPage } = await import("../src/lib/nap-toolbar.ts");
+const { noAccessPage, noAccessHeaders } = await import("../src/lib/no-access-page.ts");
+
+const ORIGIN = "https://nap.test";
+const EVIL = `${ORIGIN}/_nap/frame/x/evil.js`;
+
+/** The source expressions of a CSP directive, or [] when it has none. */
+function sources(csp, name) {
+  const directive = csp
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part === name || part.startsWith(`${name} `));
+  return directive ? directive.split(/\s+/).slice(1) : [];
+}
+
+function header(response, name) {
+  return response.headers.get(name);
+}
+
+/** CSP host-source matching: same scheme, host and port; exact path or a `/` prefix. Queries ignored. */
+function matches(source, url) {
+  const allowed = new URL(source);
+  const target = new URL(url);
+  if (
+    allowed.protocol !== target.protocol ||
+    allowed.hostname !== target.hostname ||
+    allowed.port !== target.port
+  ) {
+    return false;
+  }
+  if (allowed.pathname.endsWith("/")) return target.pathname.startsWith(allowed.pathname);
+  return target.pathname === allowed.pathname;
+}
+
+function allowed(csp, url) {
+  return sources(csp, "script-src").some((source) => matches(source, url));
+}
+
+function scriptSrcs(html) {
+  return [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((match) => match[1]);
+}
+
+function assertPolicy(csp, html, origin = ORIGIN) {
+  const script = sources(csp, "script-src");
+  assert.ok(script.length > 0, "script-src has explicit sources");
+  assert.ok(!script.includes("'self'"), "script-src is not 'self'");
+  assert.ok(!script.includes("*"), "script-src has no wildcard");
+  for (const src of scriptSrcs(html)) {
+    const url = new URL(src, origin);
+    assert.ok(allowed(csp, url.href), `${src} is allowed by script-src`);
+  }
+  assert.ok(!allowed(csp, EVIL), `${EVIL} is not allowed by script-src`);
+  assert.ok(!allowed(csp, `${origin}/assets/index-abc.js`), "assets are not allowed");
+  assert.ok(
+    !allowed(csp, `https://evil.test/_nap/viewer.js`),
+    "Nap's paths on another origin are not allowed",
+  );
+}
+
+function toolbar(overrides = {}) {
+  const { artifact: artifactOverrides, ...pageOverrides } = overrides;
+  return toolbarPage({
+    title: "My nap",
+    owner: "owner@example.test",
+    updatedAt: "2026-01-01T00:00:00Z",
+    isOwner: true,
+    frameSrc: "/_nap/frame/token/index.html",
+    accessPath: "/my-nap/_nap/access",
+    dashboardUrl: "/",
+    origin: ORIGIN,
+    artifact: {
+      sandbox: "allow-scripts",
+      base: "/my-nap",
+      commentsPath: "/my-nap/_nap/comments",
+      versionsPath: "/my-nap/_nap/versions",
+      bar: true,
+      ...artifactOverrides,
+    },
+    ...pageOverrides,
+  });
+}
+
+const NO_ACCESS = {
+  kind: "artifact",
+  title: "My nap",
+  visibility: "private",
+  ownerName: "Owner Name",
+  ownerEmail: "owner@example.test",
+  viewerEmail: "viewer@example.test",
+  dashboardUrl: "https://nap.test/",
+  signOutUrl: "/cdn-cgi/access/logout",
+  request: { state: "off", canRequest: true, notified: false, channel: "slack" },
+  accessPath: "/my-nap/_nap/access",
+  back: "/my-nap",
+};
+
+test("Nap bar page's script-src lists only its own scripts", async () => {
+  const response = toolbar();
+  const csp = header(response, "content-security-policy");
+  const html = await response.text();
+  const refs = scriptSrcs(html);
+  assert.ok(refs.some((src) => src.startsWith("/_nap/viewer.js")));
+  assert.ok(refs.some((src) => src.startsWith("/_nap/comments.js")));
+  assert.ok(refs.some((src) => src.startsWith("/_nap/share.js")));
+  assertPolicy(csp, html);
+  assert.deepEqual(
+    sources(csp, "script-src").sort(),
+    [`${ORIGIN}/_nap/viewer.js`, `${ORIGIN}/_nap/comments.js`, `${ORIGIN}/_nap/share.js`].sort(),
+  );
+  assert.ok(csp.includes("default-src 'none'"));
+  assert.ok(csp.includes("connect-src 'self'"));
+  assert.ok(csp.includes("frame-src 'self'"));
+  assert.ok(csp.includes("frame-ancestors 'none'"));
+  assert.ok(csp.includes("base-uri 'none'"));
+  assert.ok(csp.includes("form-action 'none'"));
+});
+
+test("Nap bar page allows only the scripts it loads in each mode", async () => {
+  for (const [name, overrides, expected] of [
+    ["not owner", { isOwner: false }, [`${ORIGIN}/_nap/viewer.js`, `${ORIGIN}/_nap/comments.js`]],
+    [
+      "comments off",
+      { artifact: { commentsPath: undefined } },
+      [`${ORIGIN}/_nap/viewer.js`, `${ORIGIN}/_nap/share.js`],
+    ],
+    ["bar off", { artifact: { bar: false } }, [`${ORIGIN}/_nap/viewer.js`]],
+  ]) {
+    const response = toolbar(overrides);
+    const csp = header(response, "content-security-policy");
+    const html = await response.text();
+    assertPolicy(csp, html);
+    assert.deepEqual(sources(csp, "script-src").sort(), expected.sort(), name);
+  }
+});
+
+test("Nap bar page for a nap on its own host allows Nap's root scripts only", async () => {
+  const response = toolbar({
+    frameSrc: "https://my-nap.nap.test/",
+    isOwner: true,
+    artifact: {
+      sandbox: "allow-scripts allow-same-origin",
+      commentsPath: undefined,
+      versionsPath: undefined,
+      host: {
+        origin: "https://my-nap.nap.test",
+        entry: "entry",
+        renewPath: "/my-nap/_nap/host",
+      },
+    },
+  });
+  const csp = header(response, "content-security-policy");
+  const html = await response.text();
+  assertPolicy(csp, html);
+  assert.ok(csp.includes("connect-src 'self' https://my-nap.nap.test"));
+  assert.ok(csp.includes("frame-src 'self' https://my-nap.nap.test"));
+  assert.ok(csp.includes("form-action https://my-nap.nap.test"));
+});
+
+test("no-access page's script-src allows only /_nap/access.js", async () => {
+  const html = noAccessPage(NO_ACCESS);
+  const headers = noAccessHeaders(ORIGIN);
+  const csp = headers["content-security-policy"];
+  const refs = scriptSrcs(html);
+  assert.equal(refs.length, 1);
+  assert.ok(refs[0].startsWith("/_nap/access.js"));
+  assertPolicy(csp, html);
+  assert.deepEqual(sources(csp, "script-src"), [`${ORIGIN}/_nap/access.js`]);
+  assert.ok(csp.includes("default-src 'none'"));
+  assert.ok(csp.includes("connect-src 'self'"));
+  assert.ok(csp.includes("frame-ancestors 'none'"));
+  assert.ok(csp.includes("base-uri 'none'"));
+  assert.ok(csp.includes("form-action 'self'"));
+  assert.ok(!allowed(csp, `${ORIGIN}/_nap/viewer.js`));
+});

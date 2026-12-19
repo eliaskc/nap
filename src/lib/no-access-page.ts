@@ -128,13 +128,16 @@ export function noAccessPage(options: {
 }
 
 /** Headers for the page: HTML, never cached, only Nap's own script, never framed. */
-export const noAccessHeaders = {
-  "content-type": "text/html; charset=utf-8",
-  "cache-control": "no-store",
-  "x-content-type-options": "nosniff",
-  "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-};
+export function noAccessHeaders(origin: string) {
+  const base = origin.replace(/\/+$/, "");
+  return {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    // Not 'self': user-uploaded files share the origin under /_nap/frame/.
+    "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src ${base}/_nap/access.js; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+  };
+}
 
 // Served at /_nap/access.js. Asks every few seconds whether the person may open the nap now, and
 // reloads the page once they may or the request was answered. Quiet while the tab is hidden; asks

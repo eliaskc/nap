@@ -25,6 +25,8 @@ export function toolbarPage(options: {
   frameSrc: string;
   accessPath: string;
   dashboardUrl: string;
+  /** This page's origin, for the CSP that allows only Nap's own scripts. */
+  origin: string;
   /**
    * The sandbox flags, the page URL that frame paths map to, comments and history (naps in the
    * frame only), whether the bar shows, and for a nap on its own host its origin and session.
@@ -92,6 +94,15 @@ export function toolbarPage(options: {
         : ""
     }`;
 
+  // Only the scripts this page loads. User-uploaded files share the origin under /_nap/frame/,
+  // so 'self' would let an uploaded script stand in for Nap's. Paths match despite ?v=.
+  const origin = options.origin.replace(/\/+$/, "");
+  const scripts = [
+    "/_nap/viewer.js",
+    ...(bar && artifact.commentsPath ? ["/_nap/comments.js"] : []),
+    ...(bar && options.isOwner ? ["/_nap/share.js"] : []),
+  ];
+
   return new Response(
     `<!doctype html>
 <html lang="en">
@@ -148,7 +159,7 @@ export function toolbarPage(options: {
           "default-src 'none'",
           "style-src 'unsafe-inline'",
           "img-src 'self' data:",
-          "script-src 'self'",
+          `script-src ${scripts.map((path) => `${origin}${path}`).join(" ")}`,
           host ? `connect-src 'self' ${host.origin}` : "connect-src 'self'",
           host ? `frame-src 'self' ${host.origin}` : "frame-src 'self'",
           "frame-ancestors 'none'",

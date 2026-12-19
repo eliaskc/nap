@@ -170,7 +170,7 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
         accessPath: `${base}/_nap/access`,
         back: url.pathname + url.search,
       }),
-      { status: 403, headers: noAccessHeaders },
+      { status: 403, headers: noAccessHeaders(url.origin) },
     );
   }
 
@@ -191,6 +191,7 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
       frameSrc: `${origin}${rest || "/"}${url.search}`,
       accessPath: `${base}/_nap/access`,
       dashboardUrl: "/",
+      origin: url.origin,
       artifact: {
         sandbox: HOST_FRAME_SANDBOX,
         base,
@@ -231,6 +232,7 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
     frameSrc: `${FRAME_PREFIX}${token}${rest || "/"}${url.search}`,
     accessPath: `${base}/_nap/access`,
     dashboardUrl: "/",
+    origin: url.origin,
     artifact: {
       sandbox: FRAME_SANDBOX,
       base,

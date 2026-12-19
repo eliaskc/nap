@@ -110,7 +110,7 @@ export const serveUploadedSite = Effect.fn("serveUploadedSite")(function* (
         accessPath: options.accessPath ?? "/_nap/access",
         back: url.pathname + url.search,
       }),
-      noAccessHeaders,
+      noAccessHeaders(url.origin),
     );
   }
   const { nap } = access;
