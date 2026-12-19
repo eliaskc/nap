@@ -3,7 +3,7 @@ import { withoutIdentity } from "~/lib/access-jwt";
 import { artifactPath } from "~/lib/nap-urls";
 import { findViewableNap } from "~/lib/site-serving";
 import { Database } from "~/server/database";
-import { failText, isOwnPath } from "~/server/http";
+import { failText, fetchSite, isOwnPath } from "~/server/http";
 import { inBackground } from "~/server/platform";
 import { randomString, sha256Hex } from "~/server/tokens";
 import { NAP_NAME } from "~/nap.config";
@@ -232,7 +232,7 @@ export const gateContentHost = Effect.fn("gateContentHost")(function* (
   const request = withoutIdentity(incoming);
   const url = new URL(request.url);
   const origin = request.headers.get("origin");
-  const site = request.headers.get("sec-fetch-site");
+  const site = fetchSite(request);
   const mode = request.headers.get("sec-fetch-mode");
   const dest = request.headers.get("sec-fetch-dest");
   const socket = request.headers.get("upgrade")?.toLowerCase() === "websocket";

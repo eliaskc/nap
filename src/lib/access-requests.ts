@@ -9,6 +9,7 @@ import { Database, sql } from "~/server/database";
 import {
   fail,
   failNoStore,
+  fetchSite,
   HttpError,
   isOwnPath,
   json,
@@ -400,7 +401,7 @@ export const handleVisitorAccessRequest = Effect.fn("handleVisitorAccessRequest"
   if (request.method !== "POST") return yield* failNoStore(405, "Method not allowed");
   // Only the no-access page on this origin: other naps on sibling hosts are same-site, not
   // same-origin, and must not ask in someone's name.
-  const site = request.headers.get("sec-fetch-site");
+  const site = fetchSite(request);
   if (site && site !== "same-origin") return yield* failNoStore(403, "Forbidden");
   const url = new URL(request.url);
   const params = yield* readParams(request, url);

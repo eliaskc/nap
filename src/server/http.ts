@@ -74,9 +74,22 @@ export function isOwnPath(path: string) {
   );
 }
 
+/**
+ * `Sec-Fetch-Site`, or when a browser does not send it, what `Origin` says: "same-origin" when it
+ * names this request's origin, "cross-site" otherwise. Null when neither header is there (curl,
+ * agents, server-to-server).
+ */
+export function fetchSite(request: Request): string | null {
+  const site = request.headers.get("sec-fetch-site");
+  if (site) return site;
+  const origin = request.headers.get("origin");
+  if (origin === null) return null;
+  return origin === new URL(request.url).origin ? "same-origin" : "cross-site";
+}
+
 /** A JSON body forces a CORS preflight, which Nap never answers, so other origins cannot call. */
 export function isCrossSite(request: Request) {
-  const site = request.headers.get("sec-fetch-site");
+  const site = fetchSite(request);
   return Boolean(site && site !== "same-origin" && site !== "none");
 }
 
