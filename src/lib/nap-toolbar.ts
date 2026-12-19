@@ -393,10 +393,20 @@ const VIEWER_SOURCE = String.raw`(() => {
     }
     if (!data || data.type !== "nap:location" || typeof data.path !== "string") return;
     if (data.path.charAt(0) !== "/" || data.path.charAt(1) === "/") return;
-    if (hostOrigin) framePath = data.path;
     // "/" and "/?q" belong to the artifact page itself: /<slug> and /<slug>?q.
     const rest = /^\/([?#]|$)/.test(data.path) ? data.path.slice(1) : data.path;
-    const next = base + rest;
+    let url;
+    try {
+      url = new URL(base + rest, location.origin);
+    } catch (error) {
+      return;
+    }
+    // Resolve first: .., %2e%2e and backslashes can leave /<slug>. base has no trailing slash.
+    if (url.origin !== location.origin || (url.pathname !== base && url.pathname.indexOf(base + "/") !== 0)) {
+      return;
+    }
+    const next = url.pathname + url.search + url.hash;
+    if (hostOrigin) framePath = (url.pathname.slice(base.length) || "/") + url.search + url.hash;
     if (next !== location.pathname + location.search + location.hash) {
       history.replaceState(null, "", next);
     }
@@ -407,12 +417,27 @@ const VIEWER_SOURCE = String.raw`(() => {
 
   // The artifact's own icon links, else Nap's. Only its files (and data: URLs) are allowed.
   const napIcons = Array.from(document.querySelectorAll("link[data-nap-icon]"));
-  const filePrefix = location.origin + "/_nap/frame/";
+  // With the frame token, only this nap's files; without it (a nap on its own host), any frame file.
+  const filePrefix = "/_nap/frame/" + (token ? token + "/" : "");
   let lastIcons = "";
   function setIcons(list) {
-    const icons = list.filter((icon) =>
-      icon && typeof icon.href === "string" &&
-      (icon.href.indexOf(filePrefix) === 0 || /^data:image\//.test(icon.href)));
+    const icons = [];
+    for (const icon of list) {
+      if (!icon || typeof icon.href !== "string") continue;
+      if (/^data:image\//.test(icon.href)) {
+        icons.push(icon);
+        continue;
+      }
+      let url;
+      try {
+        url = new URL(icon.href);
+      } catch (error) {
+        continue;
+      }
+      // Resolve first: /_nap/frame/../.. would leave the nap's own files.
+      if (url.origin !== location.origin || url.pathname.indexOf(filePrefix) !== 0) continue;
+      icons.push({ href: url.href, type: icon.type, sizes: icon.sizes });
+    }
     const key = JSON.stringify(icons);
     if (key === lastIcons) return;
     lastIcons = key;

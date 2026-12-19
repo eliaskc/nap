@@ -6,7 +6,16 @@ import { notifyNewViewers } from "~/lib/share-notifications";
 import { canViewSite, isSameEmail, type Visibility } from "~/lib/site-access";
 import { napConfig } from "~/nap.config";
 import { Database, sql } from "~/server/database";
-import { fail, failNoStore, HttpError, json, noStore, readParams, redirect } from "~/server/http";
+import {
+  fail,
+  failNoStore,
+  HttpError,
+  isOwnPath,
+  json,
+  noStore,
+  readParams,
+  redirect,
+} from "~/server/http";
 import { inBackground, type Settings } from "~/server/platform";
 import { randomString } from "~/server/tokens";
 
@@ -395,7 +404,7 @@ export const handleVisitorAccessRequest = Effect.fn("handleVisitorAccessRequest"
   if (site && site !== "same-origin") return yield* failNoStore(403, "Forbidden");
   const url = new URL(request.url);
   const params = yield* readParams(request, url);
-  const back = /^\/(?!\/)/.test(params.back ?? "") ? params.back : "/";
+  const back = isOwnPath(params.back ?? "") ? params.back : "/";
   const result = yield* createAccessRequest(identity, slug, place).pipe(
     // The page shows where the request stands, so a refusal also goes back to it.
     Effect.catchIf(

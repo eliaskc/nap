@@ -61,6 +61,19 @@ export const recoverHttpError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     (error) => Effect.succeed(error.toResponse()),
   );
 
+/** A path on this host: one leading "/", and no "\" or control characters that browsers treat as "/" or strip. */
+export function isOwnPath(path: string) {
+  return (
+    path.startsWith("/") &&
+    !path.startsWith("//") &&
+    !path.includes("\\") &&
+    ![...path].some((char) => {
+      const code = char.charCodeAt(0);
+      return code <= 0x1f || code === 0x7f;
+    })
+  );
+}
+
 /** A JSON body forces a CORS preflight, which Nap never answers, so other origins cannot call. */
 export function isCrossSite(request: Request) {
   const site = request.headers.get("sec-fetch-site");

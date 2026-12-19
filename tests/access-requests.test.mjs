@@ -29,6 +29,7 @@ const {
   visitorRequestState,
 } = await import("../src/lib/access-requests.ts");
 const { handleSlackHook, verifySlackSignature } = await import("../src/lib/access-slack.ts");
+const { isOwnPath } = await import("../src/server/http.ts");
 const { respond, runNap } = await import("../src/server/runtime.ts");
 const { napConfig } = await import("../nap.config.ts");
 
@@ -161,6 +162,16 @@ test("only the same origin may ask, and `back` stays on this host", async () => 
   assert.equal(requests(sqlite).length, 0);
   const away = await visit(env, ANNA, "request", { back: "//evil.example/" });
   assert.equal(away.headers.get("location"), "/");
+});
+
+test("isOwnPath only accepts paths on this host", () => {
+  assert.equal(isOwnPath("/a"), true);
+  assert.equal(isOwnPath("/a?b#c"), true);
+  assert.equal(isOwnPath("//evil.com"), false);
+  assert.equal(isOwnPath("/\\evil.com"), false);
+  assert.equal(isOwnPath("/\t/evil.com"), false);
+  assert.equal(isOwnPath("https://evil.com"), false);
+  assert.equal(isOwnPath(""), false);
 });
 
 test("a channel that cannot reach the owner leaves the request unnotified", async () => {

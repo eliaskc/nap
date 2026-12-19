@@ -3,7 +3,7 @@ import { withoutIdentity } from "~/lib/access-jwt";
 import { artifactPath } from "~/lib/nap-urls";
 import { findViewableNap } from "~/lib/site-serving";
 import { Database } from "~/server/database";
-import { failText } from "~/server/http";
+import { failText, isOwnPath } from "~/server/http";
 import { inBackground } from "~/server/platform";
 import { randomString, sha256Hex } from "~/server/tokens";
 import { NAP_NAME } from "~/nap.config";
@@ -174,11 +174,6 @@ const readFields = (request: Request) =>
     }
     return {};
   });
-
-/** A path on this host: /..., not //... (another host) or anything with a scheme. */
-function isOwnPath(path: string) {
-  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\");
-}
 
 /** The request without any header that says who someone is. */
 /** Valid sessions this isolate saw lately, so a page's files do not each cost a D1 read. */

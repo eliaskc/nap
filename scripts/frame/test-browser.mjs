@@ -126,6 +126,50 @@ ${
 <body><h1>${title}</h1></body>
 </html>`;
 
+/** What the nap says about its address and icons is untrusted: it stays below the nap. */
+async function locations(context, token) {
+  const id = await publish(token, "title=Places&access=private", THEMED);
+  const tab = await context.newPage();
+  await tab.goto(`http://localhost:${PORT}/${id}`);
+  await until(async () => Boolean(napFrame(tab)), "the nap's frame loads");
+  const frame = napFrame(tab);
+  const say = (path, icons) =>
+    frame.evaluate((message) => parent.postMessage(message, "*"), {
+      type: "nap:location",
+      path,
+      icons,
+    });
+  const address = () => {
+    const url = new URL(tab.url());
+    return url.pathname + url.search;
+  };
+
+  await say("/sub?x=1");
+  await until(async () => address() === `/${id}/sub?x=1`, "a path in the nap shows");
+  for (const path of [
+    "/../connect?code=ABCD-EFGH",
+    "/..\\connect",
+    "/%2e%2e/connect",
+    "/a/../../x",
+  ]) {
+    await say(path);
+    // The message is handled before this next round trip to the page.
+    await tab.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    assert.equal(address(), `/${id}/sub?x=1`, `${path} leaves the nap, so it is ignored`);
+  }
+
+  const own = new URL("icon.png", frame.url()).href;
+  const prefix = frame.url().match(/^.*\/_nap\/frame\//)[0];
+  await say("/done", [{ href: `${prefix}../../cdn-cgi/access/logout` }, { href: own }]);
+  const icons = () =>
+    tab.evaluate(() =>
+      Array.from(document.querySelectorAll("link[data-nap-icon]"), (link) => link.href),
+    );
+  await until(async () => (await icons()).includes(own), "the nap's own icon shows");
+  assert.deepEqual(await icons(), [own], "an icon outside the nap's files is dropped");
+  await tab.close();
+}
+
 async function seasons(context, token) {
   const now = await publish(
     token,
@@ -334,7 +378,10 @@ try {
   await themes(context, token);
   await seasons(context, token);
   await slides(context, token);
-  console.log("Frame browser checks passed: themes, seasonal themes and slides.");
+  await locations(context, token);
+  console.log(
+    "Frame browser checks passed: themes, seasonal themes, slides and the nap's address.",
+  );
 } finally {
   await browser?.close();
   await nap?.stop();
