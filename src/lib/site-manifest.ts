@@ -115,9 +115,28 @@ export function serverFor(manifest: SiteManifest, channel: string) {
   return manifest.servers.find(({ channels }) => matchesPattern(channels, channel))?.path ?? null;
 }
 
-/** SERVER_PATTERN allows no regex characters but `*`. */
+/** SERVER_PATTERN allows no regex characters but `*`, which matches any run of characters. */
 function matchesPattern(pattern: string, name: string) {
-  return new RegExp(`^${pattern.replaceAll("*", ".*")}$`).test(name);
+  let p = 0;
+  let n = 0;
+  let star = -1;
+  let mark = 0;
+  while (n < name.length) {
+    if (p < pattern.length && pattern[p] !== "*" && pattern[p] === name[n]) {
+      p++;
+      n++;
+    } else if (p < pattern.length && pattern[p] === "*") {
+      star = p++;
+      mark = n;
+    } else if (star !== -1) {
+      p = star + 1;
+      n = ++mark;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.length && pattern[p] === "*") p++;
+  return p === pattern.length;
 }
 
 /** `{ "allow": { "<site>": ["<collection>", ...] } }`, keeping only valid names. */
