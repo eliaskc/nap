@@ -28,7 +28,7 @@ Never print the token or put it in a project. In a sandbox that cannot write the
 ## Direct uploads (up to 10 GB and 100,000 files)
 
 1. `POST /_nap/api/uploads` with JSON `{"files":[{"path":"index.html","size":1234}],"title":"..."}` listing every file (exact sizes in bytes), plus name, ownHost, type, access, emails, editors, and everyoneRole for a new nap, or `"id"` and `"message"` for a new version. Each file can be up to 4 GB. The response has uploadId, commitUrl, and a url and headers for each file of the first page (up to 1,000 files or 256 MB).
-2. PUT each file to its url with exactly those headers: `curl -sS --fail -X PUT -T img/a.png -H 'content-type: image/png' '<url>'`. The URLs last an hour. Do not send the token to them.
+2. PUT each file to its url with exactly those headers: `curl -sS --fail -X PUT -T img/a.png -H 'content-type: image/png' -H 'if-none-match: *' '<url>'`. Each PUT only creates the file: a 412 means it is already there, so go on. The URLs last an hour. Do not send the token to them.
 3. While the response has a `nextPage` URL, GET it with the token when you have started the last file of the page, not before (URLs last an hour): it has the next page of `files` and its own `nextPage` (null after the last page).
 4. POST to commitUrl with the token. If it says files are missing, PUT them again and POST again.
 

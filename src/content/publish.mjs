@@ -228,6 +228,9 @@ async function putFile(target, source) {
         body: await openAsBlob(source.file),
       });
       if (response.ok) return;
+      // Every PUT is create-only (If-None-Match: *): 412 means the file is already there, from an
+      // earlier attempt whose response was lost or a retry after commit found files missing.
+      if (response.status === 412) return;
       const text = await response.text();
       // A 4xx (other than a timeout or rate limit) will not get better on a retry.
       if (response.status < 500 && response.status !== 408 && response.status !== 429) {

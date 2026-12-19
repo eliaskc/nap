@@ -459,7 +459,7 @@ try {
     );
     assert.equal(
       signed.searchParams.get("X-Amz-SignedHeaders"),
-      "content-length;content-type;host",
+      "content-length;content-type;host;if-none-match",
     );
     assert.equal(signed.searchParams.get("X-Amz-Expires"), "3600");
   }

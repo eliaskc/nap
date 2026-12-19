@@ -46,7 +46,8 @@ export const Sites = Cloudflare.R2.Bucket(
           id: "dashboard-direct-uploads",
           allowedMethods: ["PUT" as const],
           allowedOrigins: [`https://${ROOT_DOMAIN}`],
-          allowedHeaders: ["content-type"],
+          // The headers the presigned URLs sign and the browser may set.
+          allowedHeaders: ["content-type", "if-none-match"],
           maxAgeSeconds: 3600,
         },
       ],

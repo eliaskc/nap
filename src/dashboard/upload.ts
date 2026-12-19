@@ -161,7 +161,8 @@ async function putFile(
         for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
         request.upload.onprogress = (event) => onBytes(event.loaded);
         request.onload = () =>
-          request.status >= 200 && request.status < 300
+          // 412: the URL only creates the file, and an earlier attempt already did.
+          (request.status >= 200 && request.status < 300) || request.status === 412
             ? resolve()
             : reject(new Error(`Upload of ${file.name} failed (${request.status})`));
         request.onerror = () => reject(new Error(`Upload of ${file.name} failed`));

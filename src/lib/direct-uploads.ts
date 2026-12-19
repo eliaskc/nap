@@ -45,16 +45,16 @@ import { Storage, tryStorage } from "~/server/storage";
  *
  * 1. Start: the client sends the file list (paths and sizes). Nap checks who it is and what it may
  *    publish, picks the URL and a new version id, keeps the list in R2 (the manifest), and
- *    returns presigned PUT URLs for the first page of files. Each URL writes exactly one object at
- *    sites/<slug>/versions/<version>/<path>, with a fixed content type and size, and expires
- *    after an hour.
+ *    returns presigned PUT URLs for the first page of files. Each URL creates one object at
+ *    sites/<slug>/versions/<version>/<path>, with a fixed content type and size, can be used
+ *    only once (a second PUT gets 412), and expires after an hour.
  * 2. The client PUTs each file straight to R2, and asks for the next page of URLs when it runs
  *    out. Signing is per object (R2 has no upload policy for a whole folder), so Nap signs a
  *    page at a time: a large upload never signs everything in one request, and URLs are fresh
  *    when they are used.
  * 3. Commit: Nap checks that every file in the manifest is in R2 with its size, records the
- *    version, and makes it live. Until then nothing points at the files. A version id is new, so
- *    a URL can never overwrite a live version.
+ *    version, and makes it live. Until then nothing points at the files. A version id is new, and
+ *    the URLs are create-only, so a URL can never replace a live version's files.
  *
  * The manifest is in R2, not D1: a D1 row holds at most 2 MB, and a list of many thousands of
  * paths does not fit. Uncommitted uploads expire a day after they last signed URLs. Nap

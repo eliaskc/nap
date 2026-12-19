@@ -5,8 +5,9 @@ import type { R2Credentials } from "~/server/platform";
 /**
  * Presigned R2 uploads. A presigned URL lets a client PUT one object straight to R2's S3 API
  * (<account>.r2.cloudflarestorage.com), so large uploads never pass through the Worker. The
- * signature covers the key, the method, the expiry, the content type, and the content length:
- * R2 refuses a request that changes any of them.
+ * signature covers the key, the method, the expiry, the content type, the content length, and
+ * If-None-Match: *: R2 refuses a request that changes any of them, and rejects with 412 a PUT
+ * to an object that already exists, so each URL writes its object once and never replaces it.
  *
  * The R2 credentials come from an account API token with "Workers R2 Storage Bucket Item Write"
  * on the Nap bucket only. Its access key id is the token id; the secret access key is the SHA-256
@@ -36,6 +37,7 @@ export const presignPut = Effect.fnUntraced(function* (
   const headers = {
     "content-type": options.contentType,
     "content-length": String(options.contentLength),
+    "if-none-match": "*",
   };
   const signer = new AwsV4Signer({
     method: "PUT",
@@ -46,13 +48,17 @@ export const presignPut = Effect.fnUntraced(function* (
     service: "s3",
     region: "auto",
     signQuery: true,
-    // Sign content-type and content-length too, so the client cannot change the type or size.
+    // Sign every header too, so the client cannot change the type or size, or skip the
+    // create-only condition.
     allHeaders: true,
   });
   const signed = yield* Effect.promise(() => signer.sign());
   return {
     url: signed.url.toString(),
-    headers: { "content-type": options.contentType } as Record<string, string>,
+    headers: {
+      "content-type": options.contentType,
+      "if-none-match": "*",
+    } as Record<string, string>,
   };
 });
 
