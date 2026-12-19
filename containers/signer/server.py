@@ -49,6 +49,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import android
 
 MAX_BYTES = 200 * 1024 * 1024
+# Caps on what an upload unpacked may hold, far above a real launcher build. Checked from the
+# zip's directory before extracting, and again while streaming (a header can lie about size).
+MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
+MAX_ENTRIES = 50_000
+# Each extension needs its own App ID and profile; a real build has one (notifications).
+MAX_EXTENSIONS = 4
 BUNDLE_ID = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 MACHO_ARM64 = (b"\xcf\xfa\xed\xfe", 0x0100000C)
 
@@ -79,16 +85,42 @@ def is_mac_metadata(name: str) -> bool:
 
 
 def safe_extract(archive: zipfile.ZipFile, root: str):
-    members = [m for m in archive.infolist() if not is_mac_metadata(m.filename)]
-    for member in members:
+    too_big = f"The zip unpacks to more than {MAX_UNCOMPRESSED_BYTES // (1024 * 1024)} MB"
+    infos = archive.infolist()
+    if len(infos) > MAX_ENTRIES:
+        raise BuildError(f"The zip has more than {MAX_ENTRIES} entries")
+    if sum(member.file_size for member in infos) > MAX_UNCOMPRESSED_BYTES:
+        raise BuildError(too_big)
+    real_root = os.path.realpath(root)
+    members = []
+    for member in infos:
+        if is_mac_metadata(member.filename):
+            continue
         target = os.path.realpath(os.path.join(root, member.filename))
-        if not target.startswith(os.path.realpath(root) + os.sep):
+        if not target.startswith(real_root + os.sep):
             raise BuildError(f"Unsafe path in the zip: {member.filename}")
         # Zips from ditto and zip keep symlinks as entries with the link mode. Apps for iOS
         # have none, so refuse them rather than follow one out of the bundle.
         if (member.external_attr >> 16) & 0o170000 == 0o120000:
             raise BuildError(f"Symlinks are not allowed: {member.filename}")
-    archive.extractall(root, members)
+        members.append((member, target))
+    # Stream under a running budget instead of extractall: the directory's file_size could
+    # understate what an entry yields, and the bytes are only checked once written.
+    written = 0
+    for member, target in members:
+        if member.is_dir():
+            os.makedirs(target, exist_ok=True)
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with archive.open(member) as source, open(target, "wb") as dest:
+            while True:
+                chunk = source.read(1024 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > MAX_UNCOMPRESSED_BYTES:
+                    raise BuildError(too_big)
+                dest.write(chunk)
 
 
 def check_executable(path: str):
@@ -167,10 +199,15 @@ def extensions(app: str, info: dict) -> list:
     if not os.path.isdir(plugins):
         return found
     app_id = info.get("CFBundleIdentifier", "")
-    for name in sorted(os.listdir(plugins)):
+    names = [
+        name
+        for name in sorted(os.listdir(plugins))
+        if name.endswith(".appex") and os.path.isdir(os.path.join(plugins, name))
+    ]
+    if len(names) > MAX_EXTENSIONS:
+        raise BuildError(f"The build has more than {MAX_EXTENSIONS} app extensions")
+    for name in names:
         path = os.path.join(plugins, name)
-        if not name.endswith(".appex") or not os.path.isdir(path):
-            continue
         info_path = os.path.join(path, "Info.plist")
         if not os.path.exists(info_path):
             raise BuildError(f"The extension {name} has no Info.plist")

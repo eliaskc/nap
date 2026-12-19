@@ -177,13 +177,13 @@ function bucket() {
 }
 
 /** The signer container, which with cloud signing only reads what a build asks for. */
-function signer(capabilities) {
+function signer(capabilities, extensions = []) {
   const calls = [];
   const stub = {
     async fetch(request) {
       calls.push(new URL(request.url).pathname);
       await request.arrayBuffer();
-      return Response.json({ capabilities, extensions: [] });
+      return Response.json({ capabilities, extensions });
     },
   };
   return { calls, binding: { idFromName: () => "signer", get: () => stub } };
@@ -514,6 +514,36 @@ test("cloud signing: Nap turns on what the build asks for and tells the job whic
       assert.deepEqual(described.warnings, {
         walks: ["iCloud needs an iCloud container registered first."],
       });
+    } finally {
+      outside.restore();
+    }
+  });
+});
+
+test("cloud signing: a build with too many app extensions is refused before making App IDs", async () => {
+  await withApps(IOS, async () => {
+    const outside = world();
+    try {
+      const sign = signer(
+        {},
+        [".a", ".b", ".c", ".d", ".e"].map((suffix) => ({ suffix })),
+      );
+      const { api, SOURCES, sqlite } = setup({ sign });
+      await created(api, SOURCES);
+      const response = await publish(api, 1, "unsigned app");
+      assert.equal(response.status, 400);
+      const body = await response.json();
+      assert.equal(body.error, "The build has more than 4 app extensions");
+      assert.equal(body.code, "build_failed");
+      assert.deepEqual(sign.calls, ["/inspect"]);
+      assert.ok(
+        !outside.calls.some(
+          (call) => call.startsWith("POST ") && /\/v1\/(bundleIds|profiles)$/.test(call),
+        ),
+      );
+      const row = sqlite.prepare("SELECT status, error FROM app_builds").get();
+      assert.equal(row.status, "failed");
+      assert.equal(row.error, "The build has more than 4 app extensions");
     } finally {
       outside.restore();
     }

@@ -30,12 +30,19 @@ import json
 import os
 import plistlib
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
+
+# Zip limits, as in the signer container (containers/signer/server.py). CI checks this script out
+# alone (sparse checkout), so these few checks are duplicated rather than imported from there.
+MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
+MAX_ENTRIES = 50_000
 
 # What every App Store build is signed with. Xcode fills these in from the profile.
 BASIC_ENTITLEMENTS = (
@@ -88,17 +95,80 @@ def is_wildcard(value):
     return False
 
 
+def is_regular_file(path):
+    """True for a regular file, not a symlink: os.path.isfile follows links."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def is_mac_metadata(name):
+    parts = [part for part in name.split("/") if part]
+    return any(part == "__MACOSX" or part.startswith("._") for part in parts)
+
+
+def safe_extract(path, root):
+    """
+    Unpacks a zip with the policy of the signer container's safe_extract: paths inside root,
+    no symlink entries, a cap on entries and size. Unlike ditto, which ignores the header's
+    size, entries are streamed under a running byte budget and keep their permissions.
+    """
+    try:
+        archive = zipfile.ZipFile(path)
+    except zipfile.BadZipFile:
+        raise SigningError("The upload is not a zip of an .app") from None
+    too_big = f"The zip unpacks to more than {MAX_UNCOMPRESSED_BYTES // (1024 * 1024)} MB"
+    with archive:
+        # Finder's zips add __MACOSX and ._ files, which are no part of the app.
+        infos = [info for info in archive.infolist() if not is_mac_metadata(info.filename)]
+        if len(infos) > MAX_ENTRIES:
+            raise SigningError(f"The zip has more than {MAX_ENTRIES} entries")
+        if sum(info.file_size for info in infos) > MAX_UNCOMPRESSED_BYTES:
+            raise SigningError(too_big)
+        real_root = os.path.realpath(root)
+        members = []
+        for info in infos:
+            target = os.path.realpath(os.path.join(root, info.filename))
+            if not target.startswith(real_root + os.sep):
+                raise SigningError(f"Unsafe path in the zip: {info.filename}")
+            if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                raise SigningError(f"Symlinks are not allowed: {info.filename}")
+            members.append((info, target))
+        written = 0
+        for info, target in members:
+            if info.is_dir():
+                os.makedirs(target, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with archive.open(info) as source, open(target, "wb") as dest:
+                while True:
+                    chunk = source.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if written > MAX_UNCOMPRESSED_BYTES:
+                        raise SigningError(too_big)
+                    dest.write(chunk)
+            mode = (info.external_attr >> 16) & 0o777
+            if mode:
+                os.chmod(target, mode)
+
+
 def find_app(folder):
     apps = [name for name in os.listdir(folder) if name.endswith(".app")]
     if len(apps) != 1:
         raise SigningError("The build must be a zip of one .app")
-    return os.path.join(folder, apps[0])
+    app = os.path.join(folder, apps[0])
+    if os.path.islink(app) or not os.path.isdir(app):
+        raise SigningError("The build must be a zip of one .app")
+    return app
 
 
 def prepare(app, job):
     """Makes the unsigned app the app record's: bundle id, build number, warnings."""
     info_path = os.path.join(app, "Info.plist")
-    if not os.path.isfile(info_path):
+    if not is_regular_file(info_path):
         raise SigningError("The app has no Info.plist")
     info = read_plist(info_path)
     if info.get("DTPlatformName") != "iphoneos":
@@ -106,7 +176,7 @@ def prepare(app, job):
             f"This is a {info.get('DTPlatformName', 'unknown')} build. Build for iphoneos."
         )
     executable = os.path.join(app, info.get("CFBundleExecutable", ""))
-    if not info.get("CFBundleExecutable") or not os.path.isfile(executable):
+    if not info.get("CFBundleExecutable") or not is_regular_file(executable):
         raise SigningError("The app's executable is missing")
     if not info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {}).get("CFBundleIconName"):
         raise SigningError(
@@ -128,6 +198,8 @@ def prepare(app, job):
     # App extensions each need an App ID and profile of their own, which cloud signing does not
     # make yet. Like an extension without a profile in the signer container: left out.
     plugins = os.path.join(app, "PlugIns")
+    if os.path.islink(plugins):
+        raise SigningError("Symlinks are not allowed: PlugIns")
     if os.path.isdir(plugins):
         log(f"Leaving out app extensions: {', '.join(sorted(os.listdir(plugins)))}")
         shutil.rmtree(plugins)
@@ -217,6 +289,7 @@ def key_path(work):
 def signed_app(ipa, folder):
     """Unpacks an .ipa: the path of the app inside."""
     shutil.rmtree(folder, ignore_errors=True)
+    # Xcode's own output, so ditto as it was: it keeps whatever Xcode put there.
     subprocess.run(["ditto", "-x", "-k", ipa, folder], check=True)
     return find_app(os.path.join(folder, "Payload"))
 
@@ -263,7 +336,7 @@ def sign_ad_hoc(app, entitlements, work):
 def sign(job, unsigned_zip, work):
     """The whole of signing, between the download and the upload. Returns the .ipa and its Info."""
     unpacked = os.path.join(work, "unsigned")
-    subprocess.run(["ditto", "-x", "-k", unsigned_zip, unpacked], check=True)
+    safe_extract(unsigned_zip, unpacked)
     app = find_app(unpacked)
     info = prepare(app, job)
     archive = os.path.join(work, "Nap.xcarchive")

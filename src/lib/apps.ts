@@ -1247,6 +1247,9 @@ const signBundle = Effect.fnUntraced(function* (
   return { key, bytes, versionName: decoded };
 });
 
+/** More than this is refused before Nap makes an App ID and profile for each extension. */
+const MAX_EXTENSIONS = 4;
+
 /** What a build asks for: the NapCapabilities key in its Info.plist, read by the signer. */
 const inspectBuild = Effect.fnUntraced(function* (
   signer: NonNullable<Effect.Success<typeof SignerBinding>>,
@@ -1280,16 +1283,19 @@ const inspectBuild = Effect.fnUntraced(function* (
   }
   // App extensions by the suffix of their bundle id, such as ".notifications". A signer from
   // before extensions answers none, and drops nothing: it signs as it always has.
-  const extensions = Array.isArray(result.extensions)
-    ? [
-        ...new Set(
-          result.extensions
-            .map((item) => (item as { suffix?: unknown } | null)?.suffix)
-            .filter((suffix): suffix is string => typeof suffix === "string")
-            .filter((suffix) => EXTENSION_SUFFIX.test(suffix)),
-        ),
-      ]
+  const suffixes = Array.isArray(result.extensions)
+    ? result.extensions
+        .map((item) => (item as { suffix?: unknown } | null)?.suffix)
+        .filter((suffix): suffix is string => typeof suffix === "string")
+        .filter((suffix) => EXTENSION_SUFFIX.test(suffix))
     : [];
+  if (suffixes.length > MAX_EXTENSIONS) {
+    return yield* new SignError({
+      message: `The build has more than ${MAX_EXTENSIONS} app extensions`,
+      status: 400,
+    });
+  }
+  const extensions = [...new Set(suffixes)];
   return { requests: readRequests(result.capabilities), extensions };
 });
 

@@ -24,6 +24,10 @@ ANDROID_NS = "http://schemas.android.com/apk/res/android"
 PACKAGE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
 # Play takes version codes up to 2100000000.
 MAX_VERSION_CODE = 2_100_000_000
+# Same caps as the signer's uploads (server.py): a real bundle is far smaller. Checked from the
+# zip's directory before reading, and again while streaming (a header can lie about size).
+MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
+MAX_ENTRIES = 50_000
 SIGNATURE_FILE = re.compile(r"^META-INF/([^/]+\.(SF|RSA|DSA|EC)|MANIFEST\.MF|SIG-[^/]*)$", re.I)
 
 
@@ -294,6 +298,24 @@ def jar_sign(entries, pem: str) -> bytes:
     return out.getvalue()
 
 
+def _entry_bytes(archive: zipfile.ZipFile, info: zipfile.ZipInfo, budget: int) -> bytes:
+    """An entry's bytes, read in chunks so it cannot exceed the remaining budget (a header can lie)."""
+    chunks = []
+    size = 0
+    with archive.open(info) as source:
+        while True:
+            chunk = source.read(1024 * 1024)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > budget:
+                raise BundleError(
+                    f"The bundle unpacks to more than {MAX_UNCOMPRESSED_BYTES // (1024 * 1024)} MB"
+                )
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def sign_bundle(body: bytes, package: str, version_code: str, pem: str):
     """The signed .aab and x-app-* headers describing it."""
     if not PACKAGE.match(package):
@@ -305,21 +327,31 @@ def sign_bundle(body: bytes, package: str, version_code: str, pem: str):
     except zipfile.BadZipFile:
         raise BundleError("The upload is not an Android App Bundle (.aab)") from None
     with archive:
-        names = set(archive.namelist())
+        infos = archive.infolist()
+        if len(infos) > MAX_ENTRIES:
+            raise BundleError(f"The bundle has more than {MAX_ENTRIES} entries")
+        if sum(info.file_size for info in infos) > MAX_UNCOMPRESSED_BYTES:
+            raise BundleError(
+                f"The bundle unpacks to more than {MAX_UNCOMPRESSED_BYTES // (1024 * 1024)} MB"
+            )
+        names = {info.filename for info in infos}
         if MANIFEST not in names or "BundleConfig.pb" not in names:
             raise BundleError(
                 "The upload is not an Android App Bundle: build it with bundleRelease "
                 "(android/scripts/build), not an APK."
             )
         entries = []
-        for info in archive.infolist():
+        read_bytes = 0
+        for info in infos:
             name = info.filename
             if name.startswith("/") or ".." in name.split("/"):
                 raise BundleError(f"Unsafe path in the bundle: {name}")
             # A signed bundle's signature would cover the old manifest: Nap signs it anew.
             if SIGNATURE_FILE.match(name):
                 continue
-            entries.append((info, archive.read(info)))
+            data = _entry_bytes(archive, info, MAX_UNCOMPRESSED_BYTES - read_bytes)
+            read_bytes += len(data)
+            entries.append((info, data))
     manifest_index = next(i for i, (info, _) in enumerate(entries) if info.filename == MANIFEST)
     manifest = read_manifest(entries[manifest_index][1])
     if manifest["package"] != package:
