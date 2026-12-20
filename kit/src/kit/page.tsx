@@ -10,6 +10,8 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from 'react'
+import { ArrowUp } from 'lucide-react'
+import { goBack } from './bento'
 import { cn, slug, toneColor, type Tone } from './lib'
 
 /* ─── index registry ──────────────────────────────────────────────────────── */
@@ -19,6 +21,8 @@ type Registry = { register: (e: Entry) => () => void }
 const IndexCtx = createContext<Registry | null>(null)
 /** The ids of the numbered main sections, in order; empty when the page is not numbered. Its own context, so a change in numbering never re-registers a section. */
 const NumbersCtx = createContext<string[]>([])
+/** Where a section's back link goes (`Page back`), when the page has sections to come back from. */
+const BackCtx = createContext<{ to: string; label: ReactNode } | null>(null)
 
 /**
  * The page shell: faint glow, a readable column and, on wide screens, a sticky side
@@ -26,6 +30,11 @@ const NumbersCtx = createContext<string[]>([])
  *
  * With two or more main sections the page is numbered: "01" before each entry of the index, and
  * the same number opening the section's eyebrow. `numbered={false}` turns that off.
+ *
+ * `lead` starts the page with a board (a `Bento`) across the full width, above the index and the
+ * text. The board carries the title in its largest tile, so leave `Title` out; only `topline`
+ * sits above it. What follows may be long, short or nothing. With one section or none there is
+ * no index, no numbering and no back links, and the text starts at the board's left edge.
  *
  * Direct children flow in the text column (680px max). Diagrams, charts, `Wide` and
  * `Section` span the full content width. `MarginNote`s float into the right margin when
@@ -37,11 +46,15 @@ export function Page({
   indexTitle,
   indexFooter,
   numbered = true,
+  lead,
+  topline,
+  divider,
+  back,
   glow = true,
   width = 'text',
   className,
 }: {
-  children: ReactNode
+  children?: ReactNode
   /** Show the sticky side index (desktop only). Needs at least two indexed sections. */
   index?: boolean
   /** The line above the index. Default "On this page"; pass the document's short name instead. */
@@ -50,6 +63,14 @@ export function Page({
   indexFooter?: ReactNode
   /** Number the main sections, in the index and in their eyebrows. Needs two or more. Default on. */
   numbered?: boolean
+  /** Full-width content above the index and the text: a `Bento`. Nothing else goes above it but `topline`. */
+  lead?: ReactNode
+  /** One quiet line above `lead`: what this is, whose, when. */
+  topline?: ReactNode
+  /** A labelled rule between `lead` and the text, e.g. "Full read-out". Leave it out when little follows. */
+  divider?: ReactNode
+  /** Gives every main section a link back to this id (the board): `{ to: 'board', label: 'Summary' }`. */
+  back?: { to: string; label: ReactNode }
   /** The faint warm/teal background glow. */
   glow?: boolean
   /**
@@ -84,19 +105,39 @@ export function Page({
   const registry = useMemo(() => ({ register }), [register])
   const mainsKey = numbers ? mains.join('\n') : ''
   const numberedIds = useMemo(() => (mainsKey ? mainsKey.split('\n') : []), [mainsKey])
+  const backTo = back?.to
+  const backLabel = back?.label
+  const backLink = useMemo(() => (backTo && mains.length > 1 ? { to: backTo, label: backLabel } : null), [backTo, backLabel, mains.length])
 
   return (
     <IndexCtx.Provider value={registry}>
       <NumbersCtx.Provider value={numberedIds}>
+      <BackCtx.Provider value={backLink}>
       <div className={cn('relative isolate min-h-full', className)}>
         {glow && <div className="kit-glow" aria-hidden />}
         <div
           className={cn(
-            'relative z-[1] mx-auto px-5 pt-10 pb-24 sm:px-8 md:pt-16 lg:px-12 xl:px-14',
+            'relative z-[1] mx-auto px-5 pb-24 sm:px-8 lg:px-12 xl:px-14',
+            lead ? 'pt-5 md:pt-7' : 'pt-10 md:pt-16',
             width === 'full' ? 'max-w-none' : 'max-w-[1320px]',
-            showIndex && 'lg:grid lg:grid-cols-[188px_minmax(0,1fr)] lg:gap-x-14 xl:grid-cols-[200px_minmax(0,1fr)] xl:gap-x-16',
           )}
         >
+          {lead && topline && <div className="mb-4 text-[13px] leading-[18px] text-quiet md:mb-5">{topline}</div>}
+          {lead}
+          {lead && divider && (
+            <div className="my-12 flex items-center gap-4 md:my-16">
+              <div className="h-px flex-1 bg-line" />
+              <span className="eyebrow text-faint">{divider}</span>
+              <div className="h-px flex-1 bg-line" />
+            </div>
+          )}
+          {children != null && children !== false && (
+          <div
+            className={cn(
+              lead && !divider && 'mt-10 md:mt-14',
+              showIndex && 'lg:grid lg:grid-cols-[188px_minmax(0,1fr)] lg:gap-x-14 xl:grid-cols-[200px_minmax(0,1fr)] xl:gap-x-16',
+            )}
+          >
           {showIndex && (
             <nav aria-label="On this page" className="hidden lg:block">
               {/* Scrolls on its own when it is taller than the window. The side padding keeps the
@@ -141,13 +182,17 @@ export function Page({
           <main
             className={cn(
               'kit-flow min-w-0',
-              width !== 'text' ? 'max-w-none' : showIndex ? 'max-w-[980px]' : 'mx-auto max-w-[980px]',
+              // under a board the text starts at the board's left edge, also without an index
+              width !== 'text' ? 'max-w-none' : showIndex || lead ? 'max-w-[980px]' : 'mx-auto max-w-[980px]',
             )}
           >
             <div className="kit-flow-inner">{children}</div>
           </main>
+          </div>
+          )}
         </div>
       </div>
+      </BackCtx.Provider>
       </NumbersCtx.Provider>
     </IndexCtx.Provider>
   )
@@ -231,6 +276,8 @@ export function Section({
 
   const H = level === 2 ? 'h2' : 'h3'
   const n = useContext(NumbersCtx).indexOf(anchor) + 1
+  const backLink = useContext(BackCtx)
+  const back = level === 2 && label != null ? backLink : null
   const tag = eyebrow ?? (n > 0 && label !== title ? label : null)
   return (
     <section
@@ -243,14 +290,25 @@ export function Section({
       )}
     >
       <div className="kit-flow-inner">
-        {(n > 0 || eyebrow || title || lede) && (
+        {(n > 0 || eyebrow || back || title || lede) && (
           <header className={level === 2 ? 'mb-8 md:mb-10' : 'mb-6'}>
-            {(n > 0 || eyebrow) && (
-              <Eyebrow className="mb-4 flex items-baseline gap-2">
-                {n > 0 && <span className="tnum">{String(n).padStart(2, '0')}</span>}
-                {n > 0 && tag && <span aria-hidden>·</span>}
-                {tag && <span>{tag}</span>}
-              </Eyebrow>
+            {(n > 0 || eyebrow || back) && (
+              <div className="mb-4 flex items-center justify-between gap-4">
+                <Eyebrow className="flex items-baseline gap-2">
+                  {n > 0 && <span className="tnum">{String(n).padStart(2, '0')}</span>}
+                  {n > 0 && tag && <span aria-hidden>·</span>}
+                  {tag && <span>{tag}</span>}
+                </Eyebrow>
+                {back && (
+                  <button
+                    type="button"
+                    onClick={() => goBack(back.to)}
+                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md text-[13px] text-faint transition-colors hover:text-strong"
+                  >
+                    {back.label} <ArrowUp size={13} strokeWidth={1.9} aria-hidden />
+                  </button>
+                )}
+              </div>
             )}
             {title && (
               <H

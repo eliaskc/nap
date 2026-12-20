@@ -70,6 +70,16 @@
   --surface-tone-foot: 4%;
   --surface-tone-ring: 16%;
 
+  /* Tiles (see Bento in KIT.md). The inverted tile (look="ink") and the hero tile (look="hero"):
+     a deep ground with a light at its foot. All mixed from the tokens above, so a theme gets its
+     own without setting them, and may set them to choose. */
+  --inverse: var(--value);
+  --inverse-on: var(--bg);
+  --night: color-mix(in oklab, var(--teal) 34%, black);
+  --night-on: oklch(from var(--cream) 0.95 calc(c * 0.35) h);
+  --sun: oklch(from var(--orange) 0.74 calc(c * 1.05) h);
+  --sun-halo: oklch(from var(--peach) 0.72 c h);
+
   --radius: 0.625rem;
 }
 
@@ -117,4 +127,8 @@
   --surface-tone-top: 9%;
   --surface-tone-foot: 6%;
   --surface-tone-ring: 18%;
+
+  --night: color-mix(in oklab, var(--teal) 15%, black);
+  --sun: oklch(from var(--orange) 0.7 c h);
+  --sun-halo: var(--peach);
 }

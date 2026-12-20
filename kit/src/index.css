@@ -4,6 +4,7 @@
 @import "./theme/tokens.css";
 @import "./theme/instance.css";
 @import "./styles/code.css";
+@import "./styles/bento.css" layer(components);
 
 @custom-variant dark (&:is(.dark *));
 

@@ -1,0 +1,278 @@
+/* Bento: a rigid board of tiles (kit/bento.tsx). 4 columns on a phone, 8 on a tablet, 12 on a
+   desktop, by the board's own width (a container query), so a board also works inside a section.
+
+   Rows are one unit of fixed height (`--bento-row`, px).
+
+   A tile is the raised surface (theme/tokens.css) holding one thing. Each look sets the tile's
+   colours as variables, and everything inside a tile draws in those, never in fixed colours. */
+
+.kit-bento {
+  container: bento / inline-size;
+  min-width: 0;
+}
+.kit-bento-grid {
+  --cols: 4;
+  --bento-gap: 10px;
+  --bento-col: calc((100cqw - (var(--cols) - 1) * var(--bento-gap)) / var(--cols));
+  --row: var(--bento-row-s, 76px);
+  display: grid;
+  gap: var(--bento-gap);
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-auto-rows: minmax(var(--row), auto);
+  grid-auto-flow: row dense;
+}
+.kit-tile {
+  --tile-bg: var(--paper);
+  --tile-on: var(--value);
+  --tile-accent: var(--teal);
+  /* the tile's ink in three more strengths, and a quieter accent: what a drawing needs */
+  --tile-on-2: color-mix(in srgb, var(--tile-on) 60%, transparent);
+  --tile-on-3: color-mix(in srgb, var(--tile-on) 42%, transparent);
+  --tile-on-4: color-mix(in srgb, var(--tile-on) 10%, transparent);
+  --tile-accent-2: color-mix(in oklab, var(--tile-accent) 42%, transparent);
+  --tile-pad: 16px;
+  /* the padding plus 6: 22, 24, 26 as the board grows */
+  --tile-radius: 22px;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  grid-column: span var(--cs, 4);
+  grid-row: span var(--rs, 2);
+  overflow: hidden;
+  border-radius: var(--tile-radius);
+  background: linear-gradient(180deg, var(--tile-bg), color-mix(in srgb, var(--tile-bg) 95%, var(--bg)));
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  container-type: inline-size;
+  box-shadow: var(--surface-ring), var(--surface-lift);
+}
+.dark .kit-tile {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tile-bg) 97%, rgb(var(--ink))), var(--tile-bg) 60%);
+}
+/* A tile that keeps to its cell: its content is drawn to the tile, never the other way round. */
+.kit-tile[data-fit] {
+  container-type: size;
+}
+.kit-tile-in {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--tile-pad);
+}
+.kit-tile[data-fit] > .kit-tile-in {
+  position: absolute;
+  inset: 0;
+}
+@container bento (min-width: 560px) {
+  .kit-bento-grid {
+    --cols: 8;
+    --bento-gap: 12px;
+    --row: var(--bento-row-m, 80px);
+  }
+  .kit-tile {
+    --tile-pad: 18px;
+    --tile-radius: 24px;
+    grid-column: span var(--cm, 4);
+    grid-row: span var(--rm, 2);
+  }
+}
+@container bento (min-width: 940px) {
+  .kit-bento-grid {
+    --cols: 12;
+    --bento-gap: 14px;
+    --row: var(--bento-row, 84px);
+  }
+  .kit-tile {
+    --tile-pad: 20px;
+    --tile-radius: 26px;
+    grid-column: var(--col, span var(--c, 4));
+    grid-row: var(--rowp, span var(--r, 2));
+  }
+}
+/* ─── looks ─────────────────────────────────────────────────────────────── */
+
+/* washed in one tone */
+.kit-tile[data-look="tone"] {
+  --tile-bg: color-mix(in oklab, var(--tile-tone) 13%, var(--paper));
+  --tile-accent: var(--tile-tone);
+  background:
+    radial-gradient(120% 100% at 100% 100%, color-mix(in oklab, var(--tile-tone) 18%, transparent), transparent 60%),
+    var(--tile-bg);
+}
+/* inverted */
+.kit-tile[data-look="ink"] {
+  --tile-bg: var(--inverse);
+  --tile-on: var(--inverse-on);
+  --tile-accent: oklch(from var(--teal) 0.84 calc(c * 0.9) h);
+  color: var(--tile-on);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--inverse) 88%, var(--inverse-on)), var(--inverse));
+}
+.dark .kit-tile[data-look="ink"] {
+  --tile-accent: oklch(from var(--teal) 0.42 c h);
+  background: linear-gradient(180deg, var(--inverse), color-mix(in srgb, var(--inverse) 90%, var(--inverse-on)));
+}
+/* no surface: running text as a cell of the grid */
+.kit-tile[data-look="bare"] {
+  --tile-bg: transparent;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.kit-tile[data-look="bare"] > .kit-tile-in {
+  padding: 4px 0;
+}
+/* Hero: the one tile that leads, and carries the title. A deep ground with a light at its foot,
+   light type, in both modes. --night, --sun and --sun-halo are theme tokens (theme/tokens.css),
+   mixed from the theme's accents unless it sets them. */
+.kit-tile[data-look="hero"] {
+  --tile-bg: var(--night);
+  --tile-on: var(--night-on);
+  --tile-accent: oklch(from var(--teal) 0.84 calc(c * 0.9) h);
+  color: var(--tile-on);
+  background:
+    radial-gradient(60% 40% at 50% 116%, var(--sun) 0%, color-mix(in oklab, var(--sun) 60%, transparent) 36%, transparent 74%),
+    radial-gradient(130% 78% at 50% 124%, color-mix(in oklab, var(--sun-halo) 60%, transparent) 0%, color-mix(in oklab, var(--sun-halo) 18%, transparent) 46%, transparent 76%),
+    radial-gradient(90% 70% at 96% -12%, color-mix(in oklab, var(--teal) 46%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in oklab, var(--night) 62%, black), var(--night));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 0 0 1px rgb(var(--ink) / 0.06),
+    0 24px 44px -26px color-mix(in oklab, var(--sun) 70%, transparent);
+}
+.dark .kit-tile[data-look="hero"] {
+  box-shadow:
+    inset 0 1px 0 rgb(var(--ink) / 0.07),
+    0 20px 44px -28px color-mix(in oklab, var(--sun-halo) 55%, transparent);
+}
+
+/* ─── type inside tiles ─────────────────────────────────────────────────── */
+
+.kit-tile-label {
+  font-size: 15px;
+  line-height: 1.25;
+  font-weight: 500;
+  letter-spacing: -0.006em;
+  color: color-mix(in srgb, var(--tile-on) 92%, transparent);
+  text-wrap: balance;
+}
+.kit-tile-sub {
+  font-size: 13px;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--tile-on) 58%, transparent);
+  text-wrap: balance;
+}
+.kit-tile-num {
+  font-weight: 300;
+  line-height: 0.86;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--tile-on);
+}
+/* three sizes, all from the tile: alone in it, sharing it with a drawing, inside a drawing */
+.kit-tile-num[data-size="fill"] {
+  font-size: clamp(36px, min(36cqw, 46cqh), 150px);
+}
+.kit-tile-num[data-size="share"] {
+  font-size: clamp(34px, min(32cqw, 34cqh), 150px);
+}
+.kit-tile-num[data-size="inset"] {
+  font-size: clamp(30px, min(24cqw, 22cqh), 110px);
+}
+/* a drawing that runs to the tile's edges: left, right and bottom */
+.kit-tile-bleed {
+  margin: 0 calc(var(--tile-pad) * -1) calc(var(--tile-pad) * -1);
+}
+/* a number that is the picture: it fades toward its foot, like light on an object */
+.kit-tile-num[data-fade] {
+  background: linear-gradient(180deg, var(--tile-on) 30%, color-mix(in srgb, var(--tile-on) 46%, transparent) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-bottom: 0.06em;
+}
+.kit-tile-num small {
+  font-size: 0.42em;
+  letter-spacing: -0.02em;
+  font-weight: 400;
+  opacity: 0.6;
+}
+
+/* ─── tiles you can press: one pattern ──────────────────────────────────── */
+
+/* The arrow in the corner says the tile takes you to its part of the page. It is always there
+   (a phone has no hover). Under the pointer nothing moves: the arrow comes up to the text's
+   colour and the hairline firms up a little. The keyboard gets a ring. */
+.kit-tile-go {
+  position: absolute;
+  right: calc(var(--tile-pad) - 7px);
+  top: calc(var(--tile-pad) - 7px);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: color-mix(in srgb, var(--tile-on) 38%, transparent);
+  transition: color 200ms var(--ease-out-soft);
+}
+:is(button, a).kit-tile {
+  cursor: pointer;
+  text-decoration: none;
+}
+:is(button, a).kit-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tile-on) 14%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease-out-soft);
+}
+@media (hover: hover) {
+  :is(button, a).kit-tile:hover::before {
+    opacity: 1;
+  }
+  :is(button, a).kit-tile:hover .kit-tile-go {
+    color: var(--tile-on);
+  }
+}
+:is(button, a).kit-tile:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+:is(button, a).kit-tile:focus-visible .kit-tile-go {
+  color: var(--tile-on);
+}
+
+/* Arriving: the tile you were sent to, or came from, is ringed for a moment. */
+.kit-tile[data-arrived]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2px var(--teal),
+    inset 0 0 0 6px color-mix(in oklab, var(--teal) 22%, transparent);
+  pointer-events: none;
+  animation: kit-arrive 2000ms var(--ease-out-soft) both;
+}
+@keyframes kit-arrive {
+  0% {
+    opacity: 0;
+  }
+  12%,
+  62% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
