@@ -28,8 +28,8 @@ export function Figure({
 }) {
   return (
     <figure data-wide={wide || undefined} className={cn('min-w-0', className)}>
-      <div className={cn('overflow-hidden', frame ? 'rounded-[18px] border border-line bg-sheer p-3 md:p-5' : 'rounded-[14px]')}>
-        {src ? <img src={src} alt={alt} decoding="async" className={cn('block h-auto w-full', frame ? 'rounded-[10px]' : 'rounded-[14px]')} /> : children}
+      <div className={cn('overflow-hidden', frame ? 'surface-raised p-3 md:p-5' : 'rounded-[14px]')}>
+        {src ? <img src={src} alt={alt} decoding="async" className={cn('block h-auto w-full', frame ? 'rounded-[12px]' : 'rounded-[14px]')} /> : children}
       </div>
       {(caption || credit) && (
         <figcaption className="mt-3 flex flex-wrap justify-between gap-x-4 gap-y-1 text-[13px] leading-[1.5] text-quiet">

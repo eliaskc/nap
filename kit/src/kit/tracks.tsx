@@ -176,8 +176,7 @@ function TrackCard({ t, row }: { t: Track; row: boolean }) {
   const items = t.items ?? []
   return (
     <div
-      className={cn('overflow-hidden rounded-[20px] border bg-paper', t.ghost && 'border-dashed')}
-      style={{ borderColor: t.ghost ? 'rgb(var(--ink) / 0.2)' : 'rgb(var(--ink) / 0.12)' }}
+      className={cn('overflow-hidden', t.ghost ? 'rounded-(--surface-radius) border border-dashed border-[rgb(var(--ink)/0.2)]' : 'surface-flat')}
     >
       <div className="flex items-center gap-3.5 px-4 py-4 md:px-5">
         {t.badge != null && (

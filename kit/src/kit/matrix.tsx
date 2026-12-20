@@ -127,7 +127,7 @@ export function Matrix({
       </div>
       <Reveal open={!!(sel && cells[sel]?.note)}>
         {selCell?.note && (
-          <div className="mt-5 rounded-[14px] border border-line bg-paper px-4 py-3 text-[13.5px] leading-[1.55]" aria-live="polite">
+          <div className="surface-flat mt-5 px-4 py-3 text-[13.5px] leading-[1.55]" aria-live="polite">
             <div className="mb-1 text-[12px] text-quiet">
               {rows.find((r) => r.id === sr)?.label} · {cols.find((c) => c.id === sc)?.label} ·{' '}
               <span style={{ color: toneColor(states[selCell.state]?.tone ?? 'neutral', 'inherit') }}>{states[selCell.state]?.label}</span>

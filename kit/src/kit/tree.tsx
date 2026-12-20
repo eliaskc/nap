@@ -37,7 +37,7 @@ export function Tree({
   return (
     <figure className={cn('min-w-0', className)}>
       {title && <div className="eyebrow mb-3">{title}</div>}
-      <div className="kit-scroll rounded-[14px] border border-line bg-sheer px-3 py-3">
+      <div className="kit-scroll surface-flat px-3 py-3">
         <ul role="tree" className="min-w-max">
           {items.map((n, i) => (
             <Row key={i} n={n} depth={0} mono={mono} />

@@ -429,7 +429,7 @@ export function Panel<T>({
   return (
     <section
       className={cn(
-        'flex min-w-0 flex-col rounded-xl border border-line bg-sheer p-4 md:p-5',
+        'surface-flat flex min-w-0 flex-col p-4 md:p-5',
         span === 2 && '@2xl:col-span-2',
         span === 3 && '@2xl:col-span-2 @5xl:col-span-3',
         span === 'full' && 'col-span-full',
@@ -501,7 +501,7 @@ export function Metric<T>({
   const change = current != null && before != null && before !== 0 ? (current - before) / Math.abs(before) : null
   const tone: Tone = change == null || change === 0 || goodWhen === 'none' ? 'neutral' : change > 0 === (goodWhen === 'up') ? 'good' : 'bad'
   return (
-    <div className={cn('min-w-0 rounded-xl border border-line bg-sheer p-4 md:p-5', className)} aria-busy={loading || undefined}>
+    <div className={cn('surface-flat min-w-0 p-4 md:p-5', className)} aria-busy={loading || undefined}>
       <div className="mb-2.5 flex min-h-[22px] items-center justify-between gap-2">
         <div className="eyebrow truncate">{label}</div>
         {dataset && <StaleMark dataset={dataset as AnyDataset} />}

@@ -503,7 +503,7 @@ export function DiagramFrame({
           {legend && <Legend items={legend} />}
         </div>
       )}
-      <div className={cn(!bare && 'rounded-[20px] border border-line bg-frame shadow-[inset_0_1px_0_rgb(var(--ink)/0.05)]', 'relative overflow-hidden')}>
+      <div className={cn(!bare && 'surface-raised', 'relative overflow-hidden')}>
         <div ref={scroller} className="kit-scroll" tabIndex={overflow ? 0 : undefined} aria-label={overflow ? 'Diagram, scrolls sideways' : undefined}>
           <div className={cn('kit-diagram', !bare && pad, innerClassName)} style={{ width: 'fit-content', minWidth: minWidth ? `max(100%, ${minWidth}px)` : '100%' }}>
             {children}

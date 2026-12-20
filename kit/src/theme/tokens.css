@@ -55,6 +55,21 @@
   /* diagram frame ground (opaque, so edge labels can sit on it) */
   --frame: color-mix(in srgb, var(--bg) 97%, rgb(var(--ink)));
 
+  /* Surfaces (see surface-raised and surface-flat in index.css). Raised is the fill, the ring and
+     the lift; flat is the fill and the flat ring. A surface on the page has the outer corner,
+     anything inside a surface, a table or a diagram the inner one. */
+  --surface-radius: 22px;
+  --surface-radius-inner: 12px;
+  --surface-fill: linear-gradient(180deg, var(--paper), color-mix(in srgb, var(--paper) 95%, var(--bg)));
+  --surface-ring: 0 0 0 1px rgb(var(--ink) / 0.05);
+  --surface-ring-flat: 0 0 0 1px rgb(var(--ink) / 0.07);
+  --surface-lift: 0 1px 1px rgb(var(--ink) / 0.03), 0 14px 30px -22px rgb(var(--ink) / 0.19);
+  /* a flat surface in a tone (Callout, Takeaway, Compare's column): how much of the tone is
+     mixed into the top and the foot of the fill, and into the ring */
+  --surface-tone-top: 7%;
+  --surface-tone-foot: 4%;
+  --surface-tone-ring: 16%;
+
   --radius: 0.625rem;
 }
 
@@ -94,4 +109,12 @@
   --code-prop: rgb(var(--ink) / 0.76);
 
   --frame: color-mix(in srgb, var(--bg) 94%, rgb(var(--ink)));
+
+  --surface-fill: linear-gradient(180deg, color-mix(in srgb, var(--paper) 97%, rgb(var(--ink))), var(--paper) 60%);
+  --surface-ring: 0 0 0 1px rgb(var(--ink) / 0.035);
+  --surface-ring-flat: 0 0 0 1px rgb(var(--ink) / 0.06);
+  --surface-lift: inset 0 1px 0 rgb(var(--ink) / 0.05), 0 18px 32px -26px rgb(0 0 0 / 0.55);
+  --surface-tone-top: 9%;
+  --surface-tone-foot: 6%;
+  --surface-tone-ring: 18%;
 }

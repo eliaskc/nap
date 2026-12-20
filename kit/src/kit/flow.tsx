@@ -375,7 +375,7 @@ export function Flow(props: FlowProps) {
         })}
       </Wired>
       <Reveal open={!!sel?.detail}>
-        <div className="mt-6 flex items-start gap-4 rounded-[14px] border border-line bg-paper px-4 py-3.5 md:px-5" aria-live="polite">
+        <div className="surface-flat mt-6 flex items-start gap-4 px-4 py-3.5 md:px-5" aria-live="polite">
           <div className="min-w-0 flex-1">
             <div className="text-[14.5px] font-medium text-strong">{(sel ?? lastSel)?.title}</div>
             <div className="mt-1 text-[14px] leading-[1.6] text-body">{(sel ?? lastSel)?.detail}</div>

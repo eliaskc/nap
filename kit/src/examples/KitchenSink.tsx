@@ -542,7 +542,7 @@ export default function KitchenSink() {
           series={[{ key: 'v', label: 'Size', tone: 'cream' }]}
         />
         <Histogram title="Write latency, ms" values={latency} bins={28} unit=" ms" markers={[{ x: 120, label: 'median' }, { x: 250, label: 'SLO', tone: 'bad' }]} />
-        <div className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-3 rounded-2xl border border-line px-5 py-4 text-[14px]">
+        <div className="surface-flat grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-3 px-5 py-4 text-[14px]">
           <span className="text-quiet">Error rate, 30 days</span>
           <Sparkline values={[3, 4, 3.5, 5, 4.2, 6, 5.5, 4, 3.2, 3, 2.6, 2.4]} tone="teal" width={120} />
           <span className="text-quiet">Backfill throughput</span>

@@ -359,7 +359,7 @@ export function Disclosure({
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
-  /** line: hairline row in the text flow. card: a rounded sheer box. */
+  /** line: hairline row in the text flow. card: a flat surface. */
   variant?: 'line' | 'card'
   className?: string
 }) {
@@ -373,7 +373,7 @@ export function Disclosure({
   return (
     <div
       className={cn(
-        variant === 'line' ? 'border-t border-line' : 'rounded-2xl border border-line bg-sheer px-4 md:px-5',
+        variant === 'line' ? 'border-t border-line' : 'surface-flat px-4 md:px-5',
         className,
       )}
     >
@@ -482,7 +482,7 @@ export function Compare({
       {/* cards */}
       <div className="flex flex-col gap-2.5 @2xl:hidden">
         {rows.map((r, ri) => (
-          <div key={ri} className="rounded-xl border border-line bg-sheer px-4 py-3">
+          <div key={ri} className="surface-flat px-4 pt-[13px] pb-3">
             <div className="text-[14.5px] font-medium text-strong">{r.label}</div>
             {r.note && <div className="text-[12.5px] text-quiet">{r.note}</div>}
             <dl className="mt-2 flex flex-col gap-1.5">

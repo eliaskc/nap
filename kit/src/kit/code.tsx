@@ -75,7 +75,7 @@ export function Code({
   const hl = new Set(highlight)
   return (
     <figure className={cn('min-w-0', className)}>
-      <div className="group relative overflow-hidden rounded-[14px] border border-line bg-sheer">
+      <div className="surface-flat group relative overflow-hidden">
         {title ? (
           <div className="flex items-center justify-between gap-4 border-b border-line py-1.5 pr-1.5 pl-4">
             <span className="truncate font-mono text-[12px] text-quiet">{title}</span>
@@ -172,7 +172,7 @@ export function Diff({
   return (
     <figure data-wide className={cn('min-w-0', className)}>
       {title && <div className="eyebrow mb-3">{title}</div>}
-      <div ref={ref} className="kit-diff overflow-hidden rounded-[14px] border border-line bg-sheer">
+      <div ref={ref} className="kit-diff surface-flat overflow-hidden">
         {width > 0 &&
           (patch ? (
             <PatchDiff patch={patch} options={options} />

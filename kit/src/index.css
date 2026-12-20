@@ -240,6 +240,41 @@
   color: rgb(var(--ink) / 0.5);
 }
 
+/* Surfaces. Everything boxed in the kit is one of two, so nothing looks like a second system:
+   raised for something you look at (a figure, a diagram, a tile, a quote card), flat for words
+   in a box (a callout, code, a card, a panel). Lists and tables have no surface, only hairlines.
+   Neither has a border: the edge is a hairline ring. Use them for your own boxes too, with your
+   own padding. A surface inside a surface takes the inner corner. Values: theme/tokens.css. */
+@utility surface-raised {
+  border-radius: var(--surface-radius);
+  background: var(--surface-fill);
+  box-shadow: var(--surface-ring), var(--surface-lift);
+  :is(.surface-raised, .surface-flat, .surface-toned, .kit-tile) & {
+    border-radius: var(--surface-radius-inner);
+  }
+}
+@utility surface-flat {
+  border-radius: var(--surface-radius);
+  background: var(--surface-fill);
+  box-shadow: var(--surface-ring-flat);
+  :is(.surface-raised, .surface-flat, .surface-toned, .kit-tile) & {
+    border-radius: var(--surface-radius-inner);
+  }
+}
+/* A flat surface in a tone: set --tone to a colour (style={{ '--tone': 'var(--warn)' }}). */
+@utility surface-toned {
+  border-radius: var(--surface-radius);
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--tone, var(--teal)) var(--surface-tone-top), var(--paper)),
+    color-mix(in oklab, var(--tone, var(--teal)) var(--surface-tone-foot), color-mix(in srgb, var(--paper) 96%, var(--bg)))
+  );
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--tone, var(--teal)) var(--surface-tone-ring), rgb(var(--ink) / 0.06));
+  :is(.surface-raised, .surface-flat, .surface-toned, .kit-tile) & {
+    border-radius: var(--surface-radius-inner);
+  }
+}
+
 /* Diagonal hatch for "not applicable", "planned", "saved" fills */
 @utility hatch {
   background-image: repeating-linear-gradient(-45deg, rgb(var(--ink) / 0.14) 0 1px, transparent 1px 6px);
@@ -440,9 +475,10 @@
   font-size: 13px;
   line-height: 1.6;
   padding: 14px 16px;
-  border-radius: 14px;
-  border: 1px solid rgb(var(--ink) / var(--line-a));
-  background: rgb(var(--ink) / var(--sheer-a));
+  /* a flat surface, like Code */
+  border-radius: var(--surface-radius);
+  background: var(--surface-fill);
+  box-shadow: var(--surface-ring-flat);
   overflow-x: auto;
 }
 .kit-prose :where(pre code) {
