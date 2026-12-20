@@ -5,6 +5,8 @@
 import { useState } from 'react'
 import { Cloud, Database, Server, Smartphone } from 'lucide-react'
 import {
+  Bento,
+  BigNumber,
   Callout,
   Chip,
   Compare,
@@ -12,11 +14,13 @@ import {
   Disclosure,
   DisclosureGroup,
   Eyebrow,
+  Facts,
   Figure,
   Flow,
   KeyValue,
   Lede,
   Lightbox,
+  Line,
   MarginNote,
   Matrix,
   Morph,
@@ -24,6 +28,8 @@ import {
   PhoneFrame,
   Picker,
   Prose,
+  Quote,
+  QuoteCards,
   ScrollStory,
   Section,
   Segmented,
@@ -36,6 +42,10 @@ import {
   Swimlane,
   Tag,
   Takeaway,
+  Tile,
+  TileLabel,
+  TileNumber,
+  TileText,
   Timeline,
   Title,
   Tracks,
@@ -44,6 +54,7 @@ import {
   type FlowNode,
 } from '@/kit'
 import { BarChart, Histogram, LineChart } from '@/kit/charts'
+import TileRecipes from './TileRecipes'
 import { Code, Diff } from '@/kit/code'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/kit/ui/tabs'
 import { Switch } from '@/kit/ui/switch'
@@ -155,6 +166,13 @@ export default function KitchenSink() {
         Build a <strong>general Vault</strong> with Notes as its first app. At the same time, have OldSync write its event blobs
         into <strong>Vault’s bucket</strong>. Later, Mail moves onto Vault and the objects stay where they are.
       </Lede>
+      <Facts
+        items={[
+          { value: '≈ $145k', label: 'saved per year' },
+          { value: '2.07 B', label: 'entities to backfill' },
+          { value: '2 months', label: 'to pay for itself' },
+        ]}
+      />
 
       {/* ── Content ── */}
       <Section eyebrow="Content" title="Numbers, takeaways and notes" lede="Stat, StatRow, Takeaway, Callout, Tag, Chip, MarginNote, KeyValue.">
@@ -645,9 +663,60 @@ export default function KitchenSink() {
         />
       </Section>
 
+      {/* ── Bento ── */}
+      <Section eyebrow="Bento" title="Tiles: one thing each, on a rigid board" lede="Bento, Tile and its looks, TileLabel, TileNumber, BigNumber, Line, Quote and TileText. A page can open on a board (/?board) or weave tiles into its sections (/?woven).">
+        <Bento row={80}>
+          <Tile c={5} r={3} cm={8} rm={3} rs={3} look="hero">
+            <div className="text-[13px] leading-[18px] font-medium opacity-75">look="hero"</div>
+            <div className="mt-auto max-w-[10em] leading-[1] tracking-[-0.04em] text-balance" style={{ fontSize: 'clamp(26px, min(9cqw, 22cqh), 56px)' }}>
+              The one tile that carries the title
+            </div>
+          </Tile>
+          <Tile c={3} r={3} cm={4} rm={3} cs={2} rs={3}>
+            <BigNumber num="88" pre="−" unit="%" label="Datastore storage" sub="BigNumber, on paper" />
+          </Tile>
+          <Tile c={4} r={2} cm={4} rm={2} cs={2} rs={3} look="tone" tone="warn">
+            <TileLabel sub='look="tone" tone="warn"'>Entities to backfill</TileLabel>
+            <TileNumber unit="B" className="mt-auto">
+              2.07
+            </TileNumber>
+          </Tile>
+          <Tile c={4} r={1} cm={4} rm={1} rs={1} look="ink">
+            <Line icon={Cloud}>One short line, on ink</Line>
+          </Tile>
+          <Tile c={7} r={2} cm={8} rm={2} rs={3}>
+            <Quote by="Quote, with who said it" tone="teal">
+              We stopped paying to keep three copies of everything.
+            </Quote>
+          </Tile>
+          <TileText c={5} r={2}>
+            <p>
+              <strong>TileText</strong> is running text as a cell of the board, with no surface: how a section sets its words beside its tiles.
+            </p>
+          </TileText>
+        </Bento>
+      </Section>
+
+      <Section level={3} title="Tile recipes" lede="The drawings in KIT.md, built from src/examples/TileRecipes.tsx. Starting points for a page's own drawings, not a menu.">
+        <TileRecipes />
+      </Section>
+
       {/* ── Media ── */}
       <Section eyebrow="Media" title="Figures, galleries and phones">
         <Figure src={spyfinal1} alt="A settings screen" caption="Figure with a frame and a caption." credit="iOS, dark" frame />
+        <Figure title="Figure with a title: one object" meta="GB stored" caption="Title, visual and caption share the raised frame.">
+          <div className="flex h-[96px] items-end gap-[2.5%]" role="img" aria-label="Storage falling from 80 to 10 GB over eight weeks">
+            {[80, 78, 74, 52, 31, 18, 12, 10].map((v, i) => (
+              <div key={i} className="flex-1 rounded-t-[4px] bg-teal" style={{ height: `${v}%`, opacity: i < 3 ? 0.35 : 1 }} />
+            ))}
+          </div>
+        </Figure>
+        <QuoteCards
+          quotes={[
+            { text: 'QuoteCards sets voices side by side, as cards.', by: 'Backend, in review' },
+            { text: 'Two per row from a tablet up, one on a phone.', by: 'Design' },
+          ]}
+        />
         <Lightbox
           columns={4}
           aspect="9 / 16"

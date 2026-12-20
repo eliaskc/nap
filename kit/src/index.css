@@ -571,3 +571,10 @@
   --diffs-bg-context-gutter-override: var(--kit-diff-bg);
   background: var(--kit-diff-bg);
 }
+
+/* A heading inside a tile is in the tile's ink, whatever a theme does to headings on the page:
+   a theme's title colour is chosen for the page ground, and a tile may be dark in a light page.
+   Not in a layer, and one step more specific than `:root[data-theme] h1`, so it holds. */
+:root .kit-tile[data-look] :is(h1, h2, h3) {
+  color: var(--tile-on, inherit);
+}

@@ -24,6 +24,8 @@ dist-ssr
 *.sw?
 dist-kitchen
 dist-dashboard
+dist-board
+dist-woven
 dist-slides
 nap.local.json
 *.png

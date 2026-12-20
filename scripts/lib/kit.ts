@@ -27,6 +27,8 @@ const SKIPPED = new Set([
   "dist",
   "dist-kitchen",
   "dist-dashboard",
+  "dist-board",
+  "dist-woven",
   "dist-slides",
   "nap.local.json",
   ".DS_Store",

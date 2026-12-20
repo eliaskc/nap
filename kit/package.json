@@ -11,6 +11,8 @@
     "shot": "node scripts/shot.mjs",
     "build:kitchen": "vite build --mode kitchen --outDir dist-kitchen",
     "build:dashboard": "vite build --mode dashboard --outDir dist-dashboard",
+    "build:board": "vite build --mode board --outDir dist-board",
+    "build:woven": "vite build --mode woven --outDir dist-woven",
     "build:slides": "tsc -b && vite build --mode slides"
   },
   "dependencies": {
