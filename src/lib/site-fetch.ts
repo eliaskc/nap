@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { canViewSite } from "~/lib/site-data";
 import { MANIFEST_PATH, siteManifest } from "~/lib/site-manifest";
+import { isSealed } from "~/lib/network";
 import { Database } from "~/server/database";
 import { failNoStore, isCrossSite } from "~/server/http";
 import { Settings } from "~/server/platform";
@@ -86,7 +87,12 @@ export const handleSiteFetch = Effect.fn("handleSiteFetch")(function* (
   if (body === "too large") return yield* failNoStore(413, "The request body is too large");
 
   const { rootDomain, contentDomain } = yield* Settings;
-  const hosts = (yield* siteManifest(slug, site.currentVersion)).fetch;
+  const manifest = yield* siteManifest(slug, site.currentVersion);
+  // A sealed nap sends nothing out (network.ts), whatever its nap.json lists.
+  if (yield* isSealed(slug, site.kind, manifest)) {
+    return yield* failNoStore(403, "A sealed nap cannot use nap.fetch", { code: "sealed" });
+  }
+  const hosts = manifest.fetch;
   for (let redirects = 0; ; redirects++) {
     const problem = checkTarget(target, hosts, [rootDomain, contentDomain]);
     if (problem) return yield* failNoStore(403, problem);

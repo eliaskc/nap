@@ -6,6 +6,8 @@ import type {
   NapGroups,
 } from "../../nap.extension.ts";
 import type { Identity } from "~/lib/nap-server";
+import { isSealed, network } from "~/lib/network";
+import { siteManifest } from "~/lib/site-manifest";
 import { canViewSite } from "~/lib/site-data";
 import { Database } from "~/server/database";
 import { failNoStore, isCrossSite } from "~/server/http";
@@ -34,7 +36,10 @@ export class ExtensionError extends Schema.TaggedError<ExtensionError>()("Extens
  * (`frame: true`), or on a local dev server. Nap checks that the person can view the page and
  * hands the request to the extension with its secrets. Sites refuse cross-site requests, as
  * nap.fetch does; frames are cross-site by nature, and their token is the credential.
- * `groups` are the deployment's (GROUPS); the extension hears which the viewer is in.
+ * `groups` are the deployment's (GROUPS); the extension hears which the viewer is in, but with
+ * the network rule only on a sealed nap (network.ts), whose page cannot send what it gets
+ * anywhere. Others hear none, so the extension answers "locked", which Nap marks as
+ * `code: "unsealed"` for the author.
  */
 export const handleExtensionRequest = Effect.fn("handleExtensionRequest")(function* (
   extensions: ReadonlyArray<ExtensionEntry>,
@@ -52,12 +57,18 @@ export const handleExtensionRequest = Effect.fn("handleExtensionRequest")(functi
   if (!options.frame && isCrossSite(request)) return yield* failNoStore(403, "Forbidden");
 
   const db = yield* Database;
-  const site = yield* db.first<{ kind: string }>(`SELECT kind FROM sites WHERE slug = ?`, slug);
+  const site = yield* db.first<{ kind: string; currentVersion: string }>(
+    `SELECT kind, current_version AS currentVersion FROM sites WHERE slug = ?`,
+    slug,
+  );
   const kind = site?.kind === "artifact" ? "artifact" : site?.kind === "site" ? "site" : null;
-  if (!kind || (options.frame && kind !== "artifact")) {
+  if (!site || !kind || (options.frame && kind !== "artifact")) {
     return yield* failNoStore(404, "Page not found");
   }
   if (!(yield* canViewSite(slug, identity.email))) return yield* failNoStore(403, "Forbidden");
+  // Decided here from the live version and the instance, never from the request.
+  const sealed = yield* isSealed(slug, kind, yield* siteManifest(slug, site.currentVersion));
+  const withheld = Boolean(network) && !sealed;
 
   const { extensionSecrets } = yield* Settings;
   const secrets: Record<string, string | undefined> = {};
@@ -69,10 +80,11 @@ export const handleExtensionRequest = Effect.fn("handleExtensionRequest")(functi
   const context: NapExtensionContext = {
     path: rest,
     page: { slug, kind },
+    sealed,
     viewer: {
       email: identity.email,
       name: identity.name,
-      groups: groupsOf(options.groups ?? {}, identity.email),
+      groups: withheld ? [] : groupsOf(options.groups ?? {}, identity.email),
     },
     secrets,
     cache: extensionCache(yield* Storage, name),
@@ -105,6 +117,18 @@ export const handleExtensionRequest = Effect.fn("handleExtensionRequest")(functi
   const headers = new Headers(response.headers);
   if (!headers.has("cache-control")) headers.set("cache-control", "no-store");
   headers.set("x-content-type-options", "nosniff");
+  if (withheld && response.status === 403 && /json/i.test(headers.get("content-type") ?? "")) {
+    // Locked only because the nap is not sealed: say so, for the author (client/extensions.ts).
+    const body = yield* Effect.promise(() =>
+      response.json<Record<string, unknown> | null>().catch(() => null),
+    );
+    const locked = typeof body?.locked === "string";
+    headers.delete("content-length");
+    return new Response(JSON.stringify(locked ? { ...body, code: "unsealed" } : body), {
+      status: 403,
+      headers,
+    });
+  }
   return new Response(response.body, { status: response.status, headers });
 });
 

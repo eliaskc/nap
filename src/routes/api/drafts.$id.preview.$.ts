@@ -7,7 +7,14 @@ export const Route = createFileRoute("/api/drafts/$id/preview/$")({
   server: {
     handlers: {
       GET: ({ params, request }) =>
-        route(serveDraftFile(getIdentity(request), params.id, params._splat ?? "")),
+        route(
+          serveDraftFile(
+            getIdentity(request),
+            params.id,
+            params._splat ?? "",
+            new URL(request.url),
+          ),
+        ),
     },
   },
 });

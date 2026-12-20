@@ -1,11 +1,13 @@
 // Checks what Nap's frame does for a page, in a real browser against Nap on a new local Alchemy
-// stage: switching themes from the Nap bar, and a deck of slides in Nap's slides shell. Needs
-// Google Chrome, or CHROME_PATH.
+// stage: the network rule and sealed naps (network.mjs), switching themes from the Nap bar, and a
+// deck of slides in Nap's slides shell. Needs Google Chrome, or CHROME_PATH.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { startLocalNap } from "../lib/local-nap.mjs";
+import { NETWORK, networkChecks } from "./network.mjs";
 import { themesHead } from "../../kit/scripts/themes.ts";
 
 const PORT = 8798;
@@ -501,6 +503,31 @@ async function sharing(context, token) {
   }
 }
 
+/** SEALED_UI_DIR: the link dialog and the dashboard, on desktop and phone, light and dark. */
+async function sealedShots(name, page) {
+  const dir = process.env.SEALED_UI_DIR;
+  if (!dir) return;
+  const viewport = page.viewportSize();
+  for (const [size, width, height] of [
+    ["desktop", 1120, 760],
+    ["phone", 360, 740],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      await page.screenshot({
+        path: `${dir}/${name}-${size}-${colorScheme}.png`,
+        animations: "disabled",
+      });
+    }
+  }
+  if (viewport) await page.setViewportSize(viewport);
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
 assert.ok(CHROME, "Google Chrome not found: set CHROME_PATH");
 let nap;
 let browser;
@@ -508,7 +535,12 @@ try {
   nap = await startLocalNap({
     port: PORT,
     label: "frame",
-    vars: { VITE_NAP_TEST_WAKE: "viewers" },
+    vars: {
+      VITE_NAP_TEST_NETWORK: JSON.stringify(NETWORK),
+      VITE_NAP_TEST_WAKE: "viewers",
+      // A probe extension and a revenue group the owner is in (scripts/frame/fixture).
+      NAP_TEST_EXTENSIONS: fileURLToPath(new URL("fixture", import.meta.url)),
+    },
   });
   const token = await signIn();
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
@@ -520,6 +552,7 @@ try {
     if (request.url().includes("/_nap/frame/")) return route.continue();
     return route.continue({ headers: { ...request.headers(), "x-nap-dev-email": OWNER } });
   });
+  await networkChecks({ context, token, send, port: PORT, napFrame, until, shots: sealedShots });
   await sharing(context, token);
   const id = await publish(token, "title=Monthly+report&access=private", UNTHEMED);
   const page = await context.newPage();
@@ -567,7 +600,7 @@ try {
   await slides(context, token);
   await locations(context, token);
   console.log(
-    "Frame browser checks passed: sharing, themes, seasonal themes, slides and the nap's address.",
+    "Frame browser checks passed: the network rule, sealed naps, sharing, themes, seasonal themes, slides and the nap's address.",
   );
 } finally {
   await browser?.close();

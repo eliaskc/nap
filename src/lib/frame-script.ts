@@ -15,11 +15,14 @@
  * - `memoryStorage`: an opaque origin has no localStorage or sessionStorage, and touching them
  *   throws. Give the page in-memory stand-ins, so it works. Data does not last after a reload;
  *   naps in the frame that need that use window.nap.db.
+ * - `sealed`: a sealed nap (network.ts) has no popups. A click on a link to another site asks the
+ *   viewer to open it (nap:open), which asks the person first. It is a convenience, not a
+ *   boundary: the page may post the same message itself.
  */
 export function frameScript(
   prefix: string,
   viewerOrigin: string,
-  options: { memoryStorage: boolean; inlineIcons: boolean },
+  options: { memoryStorage: boolean; inlineIcons: boolean; sealed?: boolean },
 ) {
   return `(function(){var P=${JSON.stringify(prefix)},O=${JSON.stringify(viewerOrigin)},I=${options.inlineIcons ? "true" : "false"};
 ${
@@ -41,5 +44,11 @@ function setTheme(id){if(!themes||!themes.some(function(t){return t.id===id}))re
 function findThemes(){if(themes)return true;var m=document.querySelector('meta[name="nap-themes"]');if(!m)return false;themes=(m.getAttribute("content")||"").split(",").map(function(p){var i=p.indexOf("="),id=(i<0?p:p.slice(0,i)).trim();return{id:id,label:(i<0?id:p.slice(i+1)).trim().slice(0,40)||id}}).filter(function(t){return/^[a-z][a-z0-9-]{0,31}$/.test(t.id)}).slice(0,12);until=Number(m.getAttribute("data-until"))||0;var now=R.getAttribute("data-theme")||"";if(want&&want!==now&&themes.some(function(t){return t.id===want}))setTheme(want);else try{parent.postMessage({type:"nap:themes",themes:themes,current:now,until:until},O)}catch(e){}return true}
 if(!findThemes()){var mo=new MutationObserver(function(){if(findThemes())mo.disconnect()});mo.observe(R,{childList:true,subtree:true});addEventListener("DOMContentLoaded",function(){findThemes();mo.disconnect()})}
 addEventListener("message",function(e){if(e.source!==parent||e.origin!==O)return;var d=e.data;if(d&&d.type==="nap:theme"&&typeof d.theme==="string"){want=d.theme;setTheme(d.theme)}});
-})();`;
+${
+  options.sealed
+    ? `function open(e){if(e.defaultPrevented||e.button>1||!e.target||!e.target.closest)return;var a=e.target.closest("a[href],area[href]");if(!a)return;var u;try{u=new URL(a.getAttribute("href"),document.baseURI)}catch(x){return}if(u.origin===location.origin||!/^https?:$/.test(u.protocol))return;e.preventDefault();try{parent.postMessage({type:"nap:open",url:u.href},O)}catch(x){}}
+addEventListener("click",open);addEventListener("auxclick",open);
+`
+    : ""
+}})();`;
 }

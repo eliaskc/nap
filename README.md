@@ -441,6 +441,33 @@ short-lived Cloudflare TURN credentials, made from the instance's TURN key.
 The key stays in the Worker. A connection to every other person keeps calls
 to about eight people.
 
+### Browser connections
+
+A nap's code runs in its viewer's browser, as the viewer. With `network` in
+`instance/config.ts` (`src/lib/network.ts`), Nap limits where it may send what it
+reads: every file of a nap gets a Content Security Policy that allows only Nap's
+endpoints for that nap (below its frame token, or its own host), the hosts the
+instance allows for every nap (`allow`, such as Google Fonts), and the hosts the
+nap's live `nap.json` lists: `{ "network": ["api.example.com", "*.example.org"] }`,
+for scripts, styles, fonts, images, media, connections, workers, frames, and forms.
+Inline scripts, `eval`, and `blob:`/`data:` stay allowed. `network.naps` gives a named
+nap more hosts, only to keep an existing nap working until its next publish lists
+them; remove the entry then, and before a name changes hands. Links, popups, WebRTC,
+and `nap.fetch` (its own `fetch` list) are not limited. Without `network`, naps are
+served as before. A service worker already installed on a nap's own host can serve
+earlier responses until it updates.
+
+A **sealed** nap (`"sealed": true` in `nap.json`, or listed in `network.sealed`
+until its next publish says so) is the only kind that gets data an extension limits
+to a group. It can reach Nap and the instance's `allow` hosts only: not its own
+`network` hosts, not `nap.fetch`, not `/_nap/rtc`, and its `data.allow` is ignored.
+Its frame has no popups; a link to another site asks the viewer first, in Nap's own
+dialog. Chrome also gets `Connection-Allowlist`, which blocks WebRTC and the
+connection a blocked navigation would still open; no browser enforces CSP's
+`webrtc 'block'` yet. Only naps in the frame can be sealed. A sealed nap can still
+write what it reads into its own collections, files, and channels, which everyone
+who can view it reads: share a sealed nap only with people who may see its data.
+
 ### Fetches
 
 Pages can call public APIs on other origins through `/_nap/fetch`
@@ -517,7 +544,9 @@ secrets and run no server code. A deployment can also name groups of people in
 `instance/extensions/groups.ts`: Nap tells each extension which groups the
 viewer is in, so an extension can keep some of what it answers to them (a page's
 code runs in its viewer's browser, so the viewer is who gets checked), and does
-nothing with groups itself. Tests next to an extension
+nothing with groups itself. With the network rule on, only sealed naps hear the
+viewer's groups (and `sealed` in the context); others hear none, so the extension
+answers "locked", which Nap marks `code: "unsealed"` for the author. Tests next to an extension
 (`instance/extensions/*/*.test.mjs`) run with `pnpm test`.
 
 ### The kit

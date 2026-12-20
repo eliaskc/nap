@@ -1,3 +1,5 @@
+import { isSealed, network } from "~/lib/network";
+import { siteManifest } from "~/lib/site-manifest";
 import { asleep, lastActive } from "~/lib/sleep";
 import publishScript from "~/content/publish.mjs?raw";
 import skill from "../../skills/nap/SKILL.md?raw";
@@ -347,7 +349,14 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
   );
   if (!nap || !(yield* canViewSite(nap, agent.email))) return yield* failNoStore(404, "Not found");
 
-  if (rest === "" && method === "GET") return json({ nap: describe(nap) }, { headers: noStore });
+  if (rest === "" && method === "GET") {
+    // With the network rule: whether it is sealed, and the hosts its nap.json lists.
+    const manifest = yield* siteManifest(nap.slug, nap.currentVersion);
+    const rule = network
+      ? { sealed: yield* isSealed(nap.slug, nap.kind, manifest), network: manifest.network }
+      : {};
+    return json({ nap: { ...describe(nap), ...rule } }, { headers: noStore });
+  }
 
   // A nap's collections, live updates, channels, and ICE servers, for clients that cannot pass
   // Access, such as native apps: the same calls as /_nap/data, /_nap/live, /_nap/channel, and
@@ -710,9 +719,14 @@ function publishedBody(
     previousVersion: nap.previousVersion,
     created: nap.created,
     access: nap.visibility,
-    message: nap.created
-      ? `Published. ${ACCESS_NOTES[nap.visibility]} Update it with POST /_nap/api/naps/${nap.slug}/versions.`
-      : `New version is live. ${ACCESS_NOTES[nap.visibility]}`,
+    message:
+      (nap.created
+        ? `Published. ${ACCESS_NOTES[nap.visibility]} Update it with POST /_nap/api/naps/${nap.slug}/versions.`
+        : `New version is live. ${ACCESS_NOTES[nap.visibility]}`) +
+      (nap.network?.length ? ` Loads from: ${nap.network.join(", ")}.` : "") +
+      (nap.blocked?.length
+        ? ` Its index.html loads scripts or stylesheets from ${nap.blocked.join(", ")}, which the network rule blocks: ${nap.sealed ? "bundle them" : 'list them under "network" in nap.json, or bundle them'}.`
+        : ""),
   };
 }
 

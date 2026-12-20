@@ -211,3 +211,58 @@ test("the wake page escapes names and permits only a same-origin form, with no s
     assert.equal(html.includes(nap.createdByEmail), !canWake);
   }
 });
+
+test("Nap bar page of a sealed nap: no popups, no opener, and a frame that stays in its token", async () => {
+  const plain = toolbar();
+  assert.equal(header(plain, "cross-origin-opener-policy"), null);
+  assert.doesNotMatch(await plain.text(), /data-sealed|dialog\.nap-open/);
+
+  const sealed = toolbar({
+    artifact: {
+      sandbox: "allow-scripts allow-forms allow-modals allow-downloads",
+      sealed: true,
+      framePath: "/_nap/frame/token/",
+      bar: false,
+    },
+  });
+  const csp = header(sealed, "content-security-policy");
+  const html = await sealed.text();
+  assert.deepEqual(sources(csp, "frame-src"), [`${ORIGIN}/_nap/frame/token/`]);
+  assert.equal(header(sealed, "cross-origin-opener-policy"), "same-origin");
+  assert.match(
+    html,
+    /data-sealed\s+sandbox="allow-scripts allow-forms allow-modals allow-downloads"/,
+  );
+  assert.match(html, /dialog\.nap-open/);
+  // The viewer script still runs without the bar: it is what opens links.
+  assert.ok(scriptSrcs(html).some((src) => src.startsWith("/_nap/viewer.js")));
+});
+
+test("the viewer opens only https links without credentials that a sealed nap asks for", async () => {
+  const { napOpenUrl, serveViewerScript } = await import("../src/lib/nap-toolbar.ts");
+  assert.equal(
+    napOpenUrl("https://reports.example.org/q?year=2026#top")?.href,
+    "https://reports.example.org/q?year=2026#top",
+  );
+  assert.equal(napOpenUrl("https://xn--80ak6aa92e.com/")?.hostname, "xn--80ak6aa92e.com");
+  for (const bad of [
+    "http://example.org/",
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "https://user:pass@example.org/",
+    "https://user@example.org/",
+    "blob:https://nap.test/abc",
+    "/relative",
+    "https://",
+    `https://example.org/${"a".repeat(2048)}`,
+    42,
+    null,
+    { href: "https://example.org/" },
+  ]) {
+    assert.equal(napOpenUrl(bad), null, String(bad).slice(0, 60));
+  }
+  // The viewer script carries the same function, and runs as plain JavaScript.
+  const source = await serveViewerScript().text();
+  assert.ok(source.includes("const openUrl = function"));
+  assert.doesNotThrow(() => new Function(source));
+});

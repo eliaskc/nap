@@ -35,6 +35,8 @@ export type Site = {
   canEdit: boolean;
   asleep: boolean;
   canWake: boolean;
+  /** With the network rule, the owner's naps in the frame: whether it is sealed. */
+  sealed?: boolean;
   listed: boolean;
   toolbar: boolean;
   invited: boolean;

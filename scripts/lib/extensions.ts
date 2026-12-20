@@ -27,11 +27,14 @@ export type FoundExtension = {
   instructions: string | null;
 };
 
+/** Where instance/ is: the checkout, or a local browser suite's own (NAP_TEST_EXTENSIONS). */
+const defaultRoot = () => process.env.NAP_TEST_EXTENSIONS || process.cwd();
+
 /**
  * The deployment's extensions, from instance/extensions/<name>/ (see nap.extension.ts). The
  * build reads them; a deployment without the folder has none.
  */
-export function findExtensions(root = process.cwd()): Array<FoundExtension> {
+export function findExtensions(root = defaultRoot()): Array<FoundExtension> {
   const dir = resolve(root, "instance/extensions");
   if (!existsSync(dir)) return [];
   const found: Array<FoundExtension> = [];
@@ -59,7 +62,7 @@ export function findExtensions(root = process.cwd()): Array<FoundExtension> {
 }
 
 /** instance/extensions/groups.ts (see NapGroups in nap.extension.ts), or null without one. */
-export function findGroups(root = process.cwd()): string | null {
+export function findGroups(root = defaultRoot()): string | null {
   const file = resolve(root, "instance/extensions/groups.ts");
   return existsSync(file) ? file : null;
 }

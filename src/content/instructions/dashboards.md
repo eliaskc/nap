@@ -27,9 +27,17 @@ Nap has no scheduled jobs: data that must be collected on a timer comes from an 
 
 Refresh in place on a timer (a minute or more, unless the data changes faster) without reloading the page, and skip the timer while `document.hidden` is true; refresh at once when the tab shows again. Every chart and number needs a loading state, an empty state ("No signups in this range"), and an error state that says what failed. When a refresh fails, keep the last numbers but say how old they are ("Updated 14 min ago, retrying"). Never show a stale number without its age.
 
+<!-- if network -->
+
+## Data limited to a group
+
+Some of an extension's data is only for a group of people (its topic says which). Only a sealed nap gets it; anywhere else the extension answers locked, the page shows `<nap-locked>`, and the console says the nap is not sealed. Seal it with `{ "sealed": true }` in `nap.json` at the root of the upload. A sealed nap can reach only Nap and the hosts this Nap allows for every nap ({{networkHosts}}): no `network` or `fetch` hosts and no `data.allow` in its `nap.json` (publishing refuses them), no `nap.fetch`, no WebRTC or voice, no popups, and only in Nap's frame, never on its own host. Bundle everything it loads. Links to other sites still work: Nap asks the viewer before it opens one in a new tab. What it writes to its own collections, files, and channels, everyone who can view it reads, so never store group-limited numbers there.
+
+<!-- /if -->
+
 ## Charts
 
-- Use the kit's chart components (`kit` topic). Without the kit, use a well-known charting library (such as Chart.js, ECharts, Vega-Lite, or Observable Plot), loaded from your bundle or a CDN.
+- Use the kit's chart components (`kit` topic). Without the kit, use a well-known charting library (such as Chart.js, ECharts, Vega-Lite, or Observable Plot), from your bundle.
 - Draw to scale: bar charts start at zero, and axes do not break silently. Label axes and units, and show the time range.
 - Prefer a few clear charts over many: a line for change over time, bars to compare, a big number for one value. No 3D, no pie charts with many slices.
 - Follow light and dark mode like the rest of the page; charts drawn on a canvas need their colours set for both.

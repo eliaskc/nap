@@ -1,3 +1,5 @@
+import { MANIFEST_PATH, parseManifest, sealedConflict, siteManifest } from "~/lib/site-manifest";
+import { allowedHosts, network, networkPolicy } from "~/lib/network";
 import { publishActivity } from "~/lib/sleep";
 import { Effect, Predicate } from "effect";
 import { DEFAULT_ACCESS } from "~/lib/deployment-text";
@@ -169,6 +171,18 @@ export const handleCreateDraft = Effect.fn("handleCreateDraft")(function* (
     kind = replaced.kind;
   } else {
     kind = shape.kind;
+  }
+  // Claiming checks again, against what the draft then updates.
+  const manifestFile = network && files.find((file) => file.path === MANIFEST_PATH);
+  if (manifestFile) {
+    const value = yield* Effect.promise(() =>
+      manifestFile.body
+        .text()
+        .then(JSON.parse)
+        .catch(() => null),
+    );
+    const conflict = sealedConflict(parseManifest(value), kind);
+    if (conflict) return yield* fail(400, conflict, { code: "sealed_conflict" });
   }
 
   const storage = yield* Storage;
@@ -366,6 +380,13 @@ export const describeDraft = Effect.fn("describeDraft")(function* (identity: Ide
   );
 });
 
+const DRAFT_SCRIPTS = [
+  "/_nap/client.js",
+  "/_nap/client-voice.js",
+  "/_nap/slides.js",
+  "/_nap/share.js",
+];
+
 /**
  * GET /api/drafts/:id/preview/* — serves unclaimed draft files for the claim page iframe.
  * The CSP sandbox gives the document an opaque origin, so draft code cannot act as the
@@ -375,6 +396,7 @@ export const serveDraftFile = Effect.fn("serveDraftFile")(function* (
   identity: Identity,
   id: string,
   path: string,
+  url: URL,
 ) {
   const draft = yield* getDraft(id);
   if (!draft || !isUploader(draft, identity) || draft.claimedAt || isExpired(draft)) {
@@ -391,9 +413,19 @@ export const serveDraftFile = Effect.fn("serveDraftFile")(function* (
   const headers = objectHeaders(object);
   headers.set("cache-control", "no-store");
   headers.set("x-content-type-options", "nosniff");
+  // With the network rule, the hosts its nap.json lists, as the published nap would have them.
+  // It has no frame token: Nap's scripts come from the root, and it gets no data.
+  const file = yield* (yield* Storage).get(draftKey(id, MANIFEST_PATH));
+  const manifest = parseManifest(
+    file ? yield* Effect.promise(() => file.json().catch(() => null)) : null,
+  );
   headers.set(
     "content-security-policy",
-    "sandbox allow-scripts allow-forms allow-popups allow-modals",
+    networkPolicy(
+      "sandbox allow-scripts allow-forms allow-popups allow-modals",
+      { url, prefix: `/api/drafts/${id}/preview`, scripts: DRAFT_SCRIPTS },
+      allowedHosts(draft.slug, manifest, manifest.sealed),
+    ),
   );
   return new Response(object.body, { headers });
 });
@@ -515,6 +547,8 @@ export const claimDraft = Effect.fn("claimDraft")(function* (
     if (copied.keys.length !== draft.fileCount) {
       return yield* fail(410, "Draft files are missing. Upload again.");
     }
+    const conflict = network && sealedConflict(yield* siteManifest(target, version), kind);
+    if (conflict) return yield* fail(400, conflict, { code: "sealed_conflict" });
 
     const versionRow = insertVersion({
       id: version,

@@ -2,6 +2,7 @@ import { asleep, lastActive, recordActivity } from "~/lib/sleep";
 import { Effect } from "effect";
 import { ensureProfile, getIdentity, type Identity } from "~/lib/nap-server";
 import { COLLECTION_PATTERN, SLUG_PATTERN, siteManifest } from "~/lib/site-manifest";
+import { isSealed } from "~/lib/network";
 import { Database } from "~/server/database";
 import { fail, HttpError, json } from "~/server/http";
 
@@ -223,12 +224,15 @@ type Where = { slug: string; collection: string };
 /** Whether the live version of `slug` lets pages of `from` use `collection`. */
 const allowsSite = Effect.fnUntraced(function* (slug: string, from: string, collection: string) {
   const db = yield* Database;
-  const site = yield* db.first<{ currentVersion: string | null }>(
-    `SELECT current_version AS currentVersion FROM sites WHERE slug = ?`,
+  const site = yield* db.first<{ currentVersion: string | null; kind: string }>(
+    `SELECT current_version AS currentVersion, kind FROM sites WHERE slug = ?`,
     slug,
   );
   if (!site?.currentVersion) return false;
-  const { allow } = (yield* siteManifest(slug, site.currentVersion)).data;
+  const manifest = yield* siteManifest(slug, site.currentVersion);
+  // A sealed nap's data stays its own (network.ts); it may still read what others grant it.
+  if (yield* isSealed(slug, site.kind, manifest)) return false;
+  const { allow } = manifest.data;
   return Object.hasOwn(allow, from) && allow[from].includes(collection);
 });
 

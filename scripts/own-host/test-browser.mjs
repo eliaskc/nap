@@ -214,12 +214,28 @@ try {
   nap = await startLocalNap({
     port: PORT,
     label: "ownhost",
-    vars: { VITE_NAP_TEST_WAKE: "viewers", NAP_ROOT_DOMAIN: ROOT, NAP_CONTENT_DOMAIN: CONTENT },
+    vars: {
+      // The network rule, with no hosts beyond what each nap lists.
+      VITE_NAP_TEST_NETWORK: "{}",
+      VITE_NAP_TEST_WAKE: "viewers",
+      NAP_ROOT_DOMAIN: ROOT,
+      NAP_CONTENT_DOMAIN: CONTENT,
+    },
   });
   const token = await signIn();
   const hosted = await publish(token, "name=hosted&ownHost=true&access=everyone", HOSTED);
   assert.equal(hosted.url, `https://${ROOT}/hosted`, "its URL is on the root");
   await publish(token, "name=other&ownHost=true&access=everyone", OTHER);
+  // Allow this origin so the session checks below still have to stop the other nap.
+  const otherUpload = await send("/_nap/api/naps/other/versions", {
+    method: "POST",
+    headers: {
+      "content-type": "multipart/form-data; boundary=x",
+      authorization: `Bearer ${token}`,
+    },
+    body: `--x\r\nContent-Disposition: form-data; name="files"; filename="index.html"\r\n\r\n${OTHER}\r\n--x\r\nContent-Disposition: form-data; name="files"; filename="nap.json"\r\n\r\n{"network":["hosted.${CONTENT}"]}\r\n--x--\r\n`,
+  });
+  assert.equal(otherUpload.status, 200, otherUpload.text);
   // Its icon and its service worker, as files of the nap.
   const files = await send(`/_nap/api/naps/hosted/versions`, {
     method: "POST",
@@ -286,6 +302,24 @@ try {
   assert.equal(first.documents, 1, "its data");
   assert.equal(first.channel, "open", "a channel socket");
   assert.equal(first.pointerLock, "function");
+  // The network rule: its own origin (service worker included) works, other hosts do not.
+  const outside = (frame) =>
+    frame.evaluate(async () => {
+      const blocked = [];
+      addEventListener("securitypolicyviolation", (event) => blocked.push(event.violatedDirective));
+      const own = await fetch("/sw.js");
+      const other = await fetch("https://evil.example.org/x").then(
+        () => "reached",
+        () => "failed",
+      );
+      // The violation is reported in a task of its own.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return { csp: own.headers.get("content-security-policy"), other, blocked };
+    });
+  const hostedOut = await outside(frameOf("hosted"));
+  assert.match(hostedOut.csp, /; default-src 'none'; script-src 'self' 'unsafe-inline'/);
+  assert.match(hostedOut.csp, /connect-src 'self' wss:\/\/hosted\.[^ ]+ blob: data:/);
+  assert.deepEqual([hostedOut.other, hostedOut.blocked], ["failed", ["connect-src"]]);
   assert.equal(first.worker, "registered", "service workers");
   assert.equal(await page.title(), "Hosted");
   await page.waitForFunction(() =>
@@ -373,6 +407,8 @@ try {
     isolated: true,
     shared: "function",
   });
+  const isolatedOut = await outside(isolatedFrame);
+  assert.deepEqual([isolatedOut.other, isolatedOut.blocked], ["failed", ["connect-src"]]);
 
   // Chrome with third-party cookies blocked: the partitioned session still works. (Service
   // workers do not: Chrome sends their requests without partitioned cookies.)

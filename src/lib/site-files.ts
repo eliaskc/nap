@@ -1,3 +1,4 @@
+import { network } from "~/lib/network";
 import { Effect } from "effect";
 import { ensureProfile, getIdentity, type Identity } from "~/lib/nap-server";
 import { ACTIVITY_INTERVAL_HOURS, sleepDays } from "~/lib/sleep";
@@ -102,7 +103,11 @@ function fileHeaders(file: NapFile, object: R2Object) {
     "cache-control": sleepDays > 0 ? "private, no-cache" : "private, max-age=31536000, immutable",
     etag: object.httpEtag,
     "x-content-type-options": "nosniff",
-    "content-security-policy": "sandbox",
+    // With the network rule, a file loads nothing either: an own-host nap could run one as a
+    // worker, which takes the policy of its own response.
+    "content-security-policy": network
+      ? "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+      : "sandbox",
   });
   if (file.name) {
     headers.set("content-disposition", `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`);

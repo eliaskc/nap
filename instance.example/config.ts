@@ -11,6 +11,8 @@ export const napConfig: NapConfig = {
   orgName: "Example",
   // What the browser tab and the Nap bar call this deployment. Defaults to "Nap".
   // name: "Example",
+  // Naps' pages reach only Nap, these hosts, and the hosts their nap.json lists. Omit for no limits.
+  network: { allow: ["fonts.googleapis.com", "fonts.gstatic.com"] },
   sleep: {}, // 30 days, any viewer can wake a nap. Omit to keep serving idle naps.
   defaultAccess: "private",
   admin: "the Nap admin",

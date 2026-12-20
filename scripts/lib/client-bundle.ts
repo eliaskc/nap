@@ -3,7 +3,7 @@ import { build, type Plugin, type Rolldown } from "vite";
 import { clientModuleSource, findExtensions } from "./extensions.ts";
 
 /** `virtual:nap-extensions-client`: the deployment's extensions for window.nap. */
-function extensionsClientModule(root: string): Plugin {
+function extensionsClientModule(root?: string): Plugin {
   const id = "virtual:nap-extensions-client";
   return {
     name: "nap-extensions-client",
@@ -17,7 +17,7 @@ async function bundle(
   input: string,
   format: "iife" | "es",
   define: Record<string, string> = {},
-  root = process.cwd(),
+  root?: string,
 ): Promise<string> {
   const result = (await build({
     configFile: false,

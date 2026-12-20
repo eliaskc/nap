@@ -1,3 +1,4 @@
+import { allowedHosts, isSealed, network, networkPolicy, sealedHeaders } from "~/lib/network";
 import { canEditSite } from "~/lib/site-access";
 import { meResponse, peopleResponse } from "~/lib/welcome";
 import { NAP_NAME } from "~/nap.config";
@@ -97,6 +98,15 @@ const FRAME_TOKEN_HOURS = 12;
 /** No allow-same-origin and no allow-top-navigation. */
 export const FRAME_SANDBOX =
   "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
+
+/**
+ * A sealed nap's frame (network.ts): no popups, so no window it could send data to. Links to
+ * other sites ask the person first (nap:open in nap-toolbar.ts). Forms post only where
+ * form-action lets them; modals are local; downloads of its own files and blob: URLs are local,
+ * and a download from another host is a navigation of the frame, which Nap's page (frame-src)
+ * and Connection-Allowlist block.
+ */
+export const SEALED_SANDBOX = "allow-scripts allow-forms allow-modals allow-downloads";
 
 /**
  * The frame of a nap on its own host. Its origin is its own (allow-same-origin): another origin
@@ -266,7 +276,8 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
   );
 
   const { nap, isOwner } = access;
-  const comments = (yield* siteManifest(slug, nap.currentVersion)).comments;
+  const manifest = yield* siteManifest(slug, nap.currentVersion);
+  const sealed = yield* isSealed(slug, nap.kind, manifest);
   return toolbarPage({
     title: nap.title,
     owner: nap.ownerName || nap.createdByEmail,
@@ -277,9 +288,11 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
     dashboardUrl: "/",
     origin: url.origin,
     artifact: {
-      sandbox: FRAME_SANDBOX,
+      sandbox: sealed ? SEALED_SANDBOX : FRAME_SANDBOX,
+      sealed,
+      framePath: network ? `${FRAME_PREFIX}${token}/` : undefined,
       base,
-      commentsPath: comments ? `${base}/_nap/comments` : undefined,
+      commentsPath: manifest.comments ? `${base}/_nap/comments` : undefined,
       versionsPath: `${base}/_nap/versions`,
       bar: Boolean(nap.toolbar),
       theme: chosenTheme(request),
@@ -516,8 +529,28 @@ export const handleFrameRequest = Effect.fn("handleFrameRequest")(function* (req
 
   const headers = fileHeaders(object);
   headers.set("x-content-type-options", "nosniff");
+  // Sealed or not goes by the live version; an earlier one in the history preview may list hosts.
+  const live = yield* siteManifest(frame.slug, access.nap.currentVersion);
+  const sealed = yield* isSealed(frame.slug, access.nap.kind, live);
+  const place = { url, prefix: `${FRAME_PREFIX}${token}` };
+  const hosts = allowedHosts(
+    frame.slug,
+    previewVersion ? yield* siteManifest(frame.slug, previewVersion) : live,
+    sealed,
+  );
   // Opened outside the viewer, the file still gets an opaque origin.
-  headers.set("content-security-policy", `sandbox ${FRAME_SANDBOX}; frame-ancestors ${url.origin}`);
+  headers.set(
+    "content-security-policy",
+    networkPolicy(
+      `sandbox ${sealed ? SEALED_SANDBOX : FRAME_SANDBOX}; frame-ancestors ${url.origin}`,
+      place,
+      hosts,
+      sealed,
+    ),
+  );
+  if (sealed)
+    for (const [name, value] of Object.entries(sealedHeaders(place, hosts)))
+      headers.set(name, value);
   // Links to other sites must not carry the token.
   headers.set("referrer-policy", "same-origin");
   const response = withCors(new Response(object.body, { headers }));
@@ -528,8 +561,7 @@ export const handleFrameRequest = Effect.fn("handleFrameRequest")(function* (req
     response.headers.set("content-type", "text/html; charset=utf-8");
   }
   // "comments": false in the live version's nap.json: no comments script in its pages.
-  const comments = (yield* siteManifest(frame.slug, access.nap.currentVersion)).comments;
-  return rewriteArtifactHtml(response, prefix, url.origin, comments);
+  return rewriteArtifactHtml(response, prefix, url.origin, live.comments, sealed);
 });
 
 /**
@@ -543,9 +575,10 @@ function rewriteArtifactHtml(
   prefix: string,
   viewerOrigin: string,
   comments: boolean,
+  sealed: boolean,
 ) {
   const script =
-    `<script>${frameScript(prefix, viewerOrigin, { memoryStorage: true, inlineIcons: false })}</script>` +
+    `<script>${frameScript(prefix, viewerOrigin, { memoryStorage: true, inlineIcons: false, sealed })}</script>` +
     (comments
       ? `<script src="${prefix}/_nap/comments-frame.js" data-viewer="${viewerOrigin}" data-prefix="${prefix}" defer></script>`
       : "");

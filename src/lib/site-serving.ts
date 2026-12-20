@@ -1,3 +1,4 @@
+import { allowedHosts, networkPolicy } from "~/lib/network";
 import { asleep, lastActive, recordActivity } from "~/lib/sleep";
 import { Effect } from "effect";
 import { getIdentity, objectKey } from "~/lib/nap-server";
@@ -150,10 +151,17 @@ export const serveUploadedSite = Effect.fn("serveUploadedSite")(function* (
   if (!object) return yield* failText(404, "File not found");
 
   const headers = fileHeaders(object);
-  if (!options.viewerOrigin) return new Response(object.body, { headers });
+  const manifest = yield* siteManifest(nap.slug, nap.currentVersion);
   // Nap's page frames the nap, and the nap may frame its own pages. Nobody else may frame them.
-  headers.set("content-security-policy", `frame-ancestors 'self' ${options.viewerOrigin}`);
-  if ((yield* siteManifest(nap.slug, nap.currentVersion)).crossOriginIsolated) {
+  // A nap on its own host is never sealed (network.ts).
+  const policy = networkPolicy(
+    options.viewerOrigin ? `frame-ancestors 'self' ${options.viewerOrigin}` : "",
+    { url },
+    allowedHosts(nap.slug, manifest, false),
+  );
+  if (policy) headers.set("content-security-policy", policy);
+  if (!options.viewerOrigin) return new Response(object.body, { headers });
+  if (manifest.crossOriginIsolated) {
     // Isolated, and embeddable in Nap's isolated page (nap-toolbar.ts).
     headers.set("cross-origin-embedder-policy", "require-corp");
     headers.set("cross-origin-opener-policy", "same-origin");

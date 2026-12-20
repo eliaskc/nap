@@ -22,6 +22,7 @@ export function renderInstructions(
   extensionTopics: ReadonlyArray<{ name: string; summary: string; api?: boolean }> = [],
 ) {
   const flags: Record<string, boolean> = {
+    network: Boolean(config.network),
     sleep: idleDays(config.sleep) > 0,
     apps: Boolean(config.apps),
     notifications: config.notifications === true,
@@ -52,6 +53,7 @@ export function renderInstructions(
     ...config,
     rootDomain,
   })
+    .replaceAll("{{networkHosts}}", config.network?.allow?.join(", ") || "none")
     .replaceAll("{{sleepDays}}", String(idleDays(config.sleep)))
     .replaceAll("{{napApp}}", config.apps?.app ?? "");
 }

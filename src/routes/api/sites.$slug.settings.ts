@@ -4,6 +4,8 @@ import { signedIn, slugify } from "~/lib/nap-server";
 import { napTypeOf, parseNapType } from "~/lib/nap-types";
 import { getSiteOwner, isSameEmail } from "~/lib/site-access";
 import { isReservedSlug } from "~/lib/uploads";
+import { sealedConflict, siteManifest } from "~/lib/site-manifest";
+import { network } from "~/lib/network";
 import { Database } from "~/server/database";
 import { fail, json, readJsonObject, requireSameSite } from "~/server/http";
 import { route } from "~/server/route";
@@ -66,6 +68,19 @@ export const Route = createFileRoute("/api/sites/$slug/settings")({
             }
 
             const db = yield* Database;
+            // Sealing is only for naps in the frame (network.ts).
+            if (network && kind === "site" && site.kind === "artifact") {
+              const live = yield* db.first<{ version: string }>(
+                "SELECT current_version AS version FROM sites WHERE slug = ?",
+                slug,
+              );
+              if (live && sealedConflict(yield* siteManifest(slug, live.version), "site")) {
+                return yield* fail(
+                  409,
+                  'This nap is sealed ("sealed": true in nap.json), and only naps in Nap\'s frame can be. Publish it without "sealed" first.',
+                );
+              }
+            }
             const row = yield* db.first<{
               listed: number;
               toolbar: number;

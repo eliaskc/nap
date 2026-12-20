@@ -45,6 +45,13 @@ export type NapExtensionContext = {
   /** The page that asked. */
   page: { slug: string; kind: "site" | "artifact" };
   /**
+   * Whether the page is sealed: with the deployment's network rule on, it can send nothing
+   * anywhere but Nap (`"sealed": true` in its nap.json, or the deployment's list). Nap decides it
+   * from the nap's live version, never from the request. With the rule on, `viewer.groups` is
+   * empty on pages that are not sealed, so group-limited data never reaches them.
+   */
+  sealed: boolean;
+  /**
    * The person viewing the page. Nap has checked that they can view it. `groups` are the groups
    * of instance/extensions/groups.ts that they are in, none when there is no such file. A page's
    * code runs in the viewer's browser, so what a page may get is what its viewer may see: answer

@@ -33,6 +33,14 @@ export function toolbarPage(options: {
    */
   artifact: {
     sandbox: string;
+    /** A sealed nap (network.ts): it asks this page to open links to other sites. */
+    sealed?: boolean;
+    /**
+     * With the network rule, a nap in the frame: its frame token's folder, the only place the
+     * frame may navigate. Another token, or another of Nap's pages, would carry data out in the
+     * URL.
+     */
+    framePath?: string;
     base: string;
     commentsPath?: string;
     versionsPath?: string;
@@ -64,7 +72,7 @@ export function toolbarPage(options: {
     host
       ? ` data-host-origin="${attr(host.origin)}" data-entry="${attr(host.entry)}" data-renew="${attr(host.renewPath)}"`
       : ""
-  }${artifact.theme ? ` name="nap-theme:${attr(artifact.theme)}"` : ""}
+  }${artifact.theme ? ` name="nap-theme:${attr(artifact.theme)}"` : ""}${artifact.sealed ? " data-sealed" : ""}
       sandbox="${attr(artifact.sandbox)}" title="${attr(title)}"
       allow="${allow}"
       allowfullscreen></iframe>
@@ -97,6 +105,11 @@ export function toolbarPage(options: {
   // Only the scripts this page loads. User-uploaded files share the origin under /_nap/frame/,
   // so 'self' would let an uploaded script stand in for Nap's. Paths match despite ?v=.
   const origin = options.origin.replace(/\/+$/, "");
+  const frames = host
+    ? `'self' ${host.origin}`
+    : artifact.framePath
+      ? `${origin}${artifact.framePath}`
+      : "'self'";
   const scripts = [
     "/_nap/viewer.js",
     ...(bar && artifact.commentsPath ? ["/_nap/comments.js"] : []),
@@ -135,7 +148,7 @@ export function toolbarPage(options: {
   main { position: relative; display: flex; flex: 1; min-height: 0; }
   iframe { flex: 1; width: 100%; min-width: 0; border: 0; background: var(--nap-bg); }
   @media (max-width: 480px) { h1 .owner { display: none; } }
-  @media print { header { display: none; } }
+  @media print { header { display: none; } }${artifact.sealed ? OPEN_STYLES : ""}
 </style>
 </head>
 <body>${body}</body>
@@ -155,13 +168,15 @@ export function toolbarPage(options: {
               "cross-origin-embedder-policy": "require-corp",
             }
           : {}),
+        // A sealed nap could reach the window that opened this page (top.opener): cut it off.
+        ...(artifact.sealed ? { "cross-origin-opener-policy": "same-origin" } : {}),
         "content-security-policy": [
           "default-src 'none'",
           "style-src 'unsafe-inline'",
           "img-src 'self' data:",
           `script-src ${scripts.map((path) => `${origin}${path}`).join(" ")}`,
           host ? `connect-src 'self' ${host.origin}` : "connect-src 'self'",
-          host ? `frame-src 'self' ${host.origin}` : "frame-src 'self'",
+          `frame-src ${frames}`,
           "frame-ancestors 'none'",
           "base-uri 'none'",
           // A nap on its own host may open in the tab: a form POST to its /_nap/enter.
@@ -185,7 +200,8 @@ export function toolbarPage(options: {
 // entry token (host-sessions.ts). If the frame still has none (the browser keeps no cookies for
 // frames from other sites), it tries once more, then opens the nap in the tab instead, with a
 // form POST that gives the host a first-party cookie. Keep this source free of backticks and "${".
-const VIEWER_SOURCE = String.raw`(() => {
+const VIEWER_SOURCE =
+  String.raw`(() => {
   const frame = document.querySelector("iframe[data-nap-content]");
   if (!frame) return;
   const base = frame.dataset.base;
@@ -381,10 +397,75 @@ const VIEWER_SOURCE = String.raw`(() => {
     if (document.visibilityState === "visible") renew();
   });
 
+  // Links from a sealed nap (frame-script.ts): it has no popups, so it asks this page, and the
+  // person decides each time. The message is untrusted: openUrl checks it, one dialog at a time,
+  // nothing is remembered, and only a click on Open opens the link, with no opener or referrer.
+  const sealed = frame.hasAttribute("data-sealed");
+  let asking = false;
+  function middle(value, max) {
+    if (value.length <= max) return value;
+    const half = Math.floor((max - 1) / 2);
+    return value.slice(0, half) + "\u2026" + value.slice(value.length - half);
+  }
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+  function confirmOpen(url) {
+    asking = true;
+    const dialog = element("dialog", "nap-open");
+    dialog.setAttribute("aria-labelledby", "nap-open-title");
+    dialog.setAttribute("aria-describedby", "nap-open-host nap-open-note");
+    const title = element("h2", "", "Open a link to another site?");
+    title.id = "nap-open-title";
+    const where = element("p", "host", url.hostname);
+    where.id = "nap-open-host";
+    const shown = middle(url.href, 140);
+    const link = element("p", "url", shown);
+    dialog.append(title, where, link);
+    if (shown !== url.href) {
+      const whole = element("details");
+      whole.append(element("summary", "", "Show the whole link"), element("p", "url", url.href));
+      dialog.append(whole);
+    }
+    const note = element("p", "note", "This nap asks to open it in a new tab. Open it only if you expected this link.");
+    note.id = "nap-open-note";
+    const buttons = element("div", "buttons");
+    const cancel = element("button", "cancel", "Cancel");
+    const open = element("button", "open", "Open");
+    cancel.type = open.type = "button";
+    cancel.autofocus = true;
+    cancel.addEventListener("click", () => dialog.close());
+    open.addEventListener("click", () => {
+      window.open(url.href, "_blank", "noopener,noreferrer");
+      dialog.close();
+    });
+    buttons.append(cancel, open);
+    dialog.append(note, buttons);
+    // Escape cancels (a modal dialog's own cancel), and the page behind it is inert meanwhile.
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      asking = false;
+      frame.focus();
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+  const openUrl = ` +
+  napOpenUrl.toString() +
+  String.raw`;
+
   window.addEventListener("message", (event) => {
     if (event.source !== frame.contentWindow) return;
     if (hostOrigin && event.origin !== hostOrigin) return;
     const data = event.data;
+    if (sealed && data && data.type === "nap:open") {
+      const url = asking ? null : openUrl(data.url);
+      if (url) confirmOpen(url);
+      return;
+    }
     if (hostOrigin && data && data.type === "nap:host:signin") {
       needsSession();
       return;
@@ -468,6 +549,40 @@ const VIEWER_SOURCE = String.raw`(() => {
     });
   }
 })();`;
+
+/**
+ * The link a sealed nap asks to open (nap:open), or null: https only, no user name or password,
+ * at most 2048 characters. Part of the viewer script as source, so it uses nothing else.
+ */
+export function napOpenUrl(value: unknown) {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || !url.hostname) return null;
+  return url;
+}
+
+/** The link dialog of a sealed nap, in the Nap bar's colours. */
+const OPEN_STYLES = `
+  dialog.nap-open { box-sizing: border-box; width: min(26rem, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; overflow: auto; padding: 20px; border: 1px solid var(--nap-line); border-radius: 12px; background: var(--nap-bg); color: var(--nap-fg); box-shadow: 0 12px 32px rgb(0 0 0 / 0.18); }
+  dialog.nap-open::backdrop { background: rgb(0 0 0 / 0.3); }
+  .nap-open h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
+  .nap-open .host { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .nap-open .url { margin: 4px 0 0; color: var(--nap-muted); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  .nap-open details { margin-top: 6px; color: var(--nap-muted); font-size: 12px; }
+  .nap-open summary { cursor: pointer; }
+  .nap-open .note { margin: 14px 0 0; color: var(--nap-muted); font-size: 13px; }
+  .nap-open .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .nap-open button { height: 32px; padding: 0 14px; border-radius: 6px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .nap-open .cancel { border: 1px solid var(--nap-line); background: var(--nap-bg); color: var(--nap-fg); }
+  .nap-open .cancel:hover { background: var(--nap-hover); }
+  .nap-open .open { border: 0; background: var(--nap-fg); color: var(--nap-bg); }
+  .nap-open .open:hover { opacity: 0.88; }
+  .nap-open button:focus-visible { outline: 2px solid var(--nap-fg); outline-offset: 2px; }`;
 
 export const VIEWER_SCRIPT_VERSION = (() => {
   let hash = 5381;

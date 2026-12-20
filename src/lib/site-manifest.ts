@@ -19,6 +19,17 @@ export const COLLECTION_PATTERN = /^[a-z][a-z0-9_-]{0,47}$/;
 export type SiteManifest = {
   /** Hosts its pages may fetch through Nap: "api.example.com", "*.example.org". */
   fetch: string[];
+  /**
+   * Hosts its pages may load from and connect to in the browser, with the network rule on
+   * (network.ts): "api.example.com", "*.example.org".
+   */
+  network: string[];
+  /**
+   * "sealed": true, for a nap in the frame that shows data limited to a group: its pages reach
+   * only Nap and the instance's allowed hosts, and only sealed naps get group-limited data from
+   * extensions. Needs the network rule (network.ts).
+   */
+  sealed: boolean;
   /** A single-page app: paths without a file serve the root index.html. */
   spa: boolean;
   /** Other sites whose pages may use its collections: source slug -> collection names. */
@@ -43,6 +54,8 @@ export type SiteManifest = {
 
 const EMPTY: SiteManifest = {
   fetch: [],
+  network: [],
+  sealed: false,
   spa: false,
   data: { allow: {} },
   servers: [],
@@ -73,21 +86,18 @@ export function parseManifest(value: unknown): SiteManifest {
   if (!value || typeof value !== "object") return EMPTY;
   const raw = value as {
     fetch?: unknown;
+    network?: unknown;
+    sealed?: unknown;
     spa?: unknown;
     data?: unknown;
     servers?: unknown;
     crossOriginIsolated?: unknown;
     comments?: unknown;
   };
-  const fetch = Array.isArray(raw.fetch)
-    ? raw.fetch
-        .filter(Predicate.isString)
-        .map((host) => host.trim().toLowerCase())
-        .filter((host) => HOST_PATTERN.test(host))
-        .slice(0, MAX_HOSTS)
-    : [];
   return {
-    fetch,
+    fetch: parseHosts(raw.fetch),
+    network: parseHosts(raw.network),
+    sealed: raw.sealed === true,
     spa: raw.spa === true,
     data: { allow: parseDataAllow(raw.data) },
     servers: parseServers(raw.servers),
@@ -152,4 +162,30 @@ function parseDataAllow(data: unknown) {
     if (collections.length) allow[slug] = collections;
   }
   return allow;
+}
+
+/** Why a version with this nap.json cannot be published as `kind`, or null. */
+export function sealedConflict(manifest: SiteManifest, kind: string) {
+  if (!manifest.sealed) return null;
+  if (kind !== "artifact") {
+    return '"sealed": true is only for naps in Nap\'s frame: a nap on its own host cannot be sealed.';
+  }
+  const lists = [
+    manifest.network.length ? '"network"' : "",
+    manifest.fetch.length ? '"fetch"' : "",
+    Object.keys(manifest.data.allow).length ? '"data.allow"' : "",
+  ].filter(Boolean);
+  if (!lists.length) return null;
+  return `A sealed nap cannot have ${lists.join(" or ")} in nap.json: it sends nothing anywhere. Remove ${lists.length > 1 ? "them" : "it"}, or remove "sealed".`;
+}
+
+/** "fetch" and "network": hosts, a wildcard only as the first label, no schemes or ports. */
+export function parseHosts(value: unknown) {
+  return Array.isArray(value)
+    ? value
+        .filter(Predicate.isString)
+        .map((host) => host.trim().toLowerCase())
+        .filter((host) => HOST_PATTERN.test(host) && host.length <= 253)
+        .slice(0, MAX_HOSTS)
+    : [];
 }

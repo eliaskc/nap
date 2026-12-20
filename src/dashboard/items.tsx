@@ -1,4 +1,4 @@
-import { EyeIcon, MoonIcon } from "lucide-react";
+import { EyeIcon, MoonIcon, ShieldCheckIcon } from "lucide-react";
 import * as React from "react";
 import { ItemMenu, useActions } from "~/dashboard/actions";
 import { EmptyState, LoadingRows } from "~/dashboard/chrome";
@@ -45,6 +45,15 @@ function Meta({ item }: { item: Item }) {
         <span className="flex shrink-0 items-center gap-1">
           <MoonIcon className="size-3" />
           Asleep ·
+        </span>
+      )}
+      {item.site?.sealed && (
+        <span
+          className="flex shrink-0 items-center gap-1"
+          title="Sealed: it reaches only Nap, so it can show data that is limited to a group"
+        >
+          <ShieldCheckIcon className="size-3" />
+          Sealed ·
         </span>
       )}
       <AccessIcon item={item} />

@@ -32,7 +32,12 @@ export async function startLocalNap({
   delete env.npm_execpath;
   delete env.npm_config_user_agent;
   // CI=1: Alchemy takes Cloudflare credentials from the environment, without prompts.
-  Object.assign(env, { CI: "1", NAP_DEV_PORT: String(port), ...vars });
+  Object.assign(env, {
+    CI: "1",
+    NAP_DEV_PORT: String(port),
+    VITE_NAP_TEST_NETWORK: "off",
+    ...vars,
+  });
   env.CLOUDFLARE_ACCOUNT_ID ||= production.accountId || "0".repeat(32);
   // Without a profile: a placeholder token, which local resources never use.
   if (!profile) env.CLOUDFLARE_API_TOKEN = "local";

@@ -143,6 +143,17 @@ export type NapConfig = {
    * NAP_APNS_PRIVATE_KEY). Off when left out.
    */
   notifications?: boolean;
+  /**
+   * The network rule: naps' pages may only load from and connect to Nap, these hosts, and the
+   * hosts each nap lists under "network" in its nap.json (src/lib/network.ts). Off when left out.
+   *
+   * - allow: hosts every nap may use, sealed ones too, such as fonts.googleapis.com.
+   * - naps: more hosts for a named nap, only to keep an existing nap working until its next
+   *   publish lists them itself. Remove the entry then, and before a name changes hands.
+   * - sealed: naps that are sealed although their nap.json does not say so yet, for the same
+   *   reason. Only sealed naps get data limited to a group from extensions.
+   */
+  network?: { allow?: string[]; naps?: Record<string, string[]>; sealed?: string[] };
   /** Stop serving idle naps. {} means 30 days and any viewer may wake them. Omit or set days to 0 to disable. */
   sleep?: { days?: number; wake?: "viewers" | "editors" };
   /**

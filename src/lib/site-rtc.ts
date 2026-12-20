@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import type { Identity } from "~/lib/nap-server";
 import { canViewSite } from "~/lib/site-data";
+import { sealedNap } from "~/lib/network";
 import { failNoStore, json, noStore } from "~/server/http";
 import { Settings, type TurnKey } from "~/server/platform";
 
@@ -46,6 +47,10 @@ export const handleRtcRequest = Effect.fn("handleRtcRequest")(function* (
   if (request.method !== "GET") return yield* failNoStore(405, "Method not allowed");
   if (!(yield* canViewSite(slug, identity.email))) {
     return yield* failNoStore(404, "Nap not found");
+  }
+  // A sealed nap's pages must not reach anyone directly (network.ts).
+  if (yield* sealedNap(slug)) {
+    return yield* failNoStore(403, "A sealed nap cannot use WebRTC", { code: "sealed" });
   }
   const { turn } = yield* Settings;
   const servers = turn

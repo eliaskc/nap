@@ -1,3 +1,5 @@
+import { MANIFEST_PATH, parseManifest, sealedConflict, siteManifest } from "~/lib/site-manifest";
+import { allowedHosts, isSealed, linkedHosts, matchesHost, network } from "~/lib/network";
 import { publishActivity } from "~/lib/sleep";
 import { Effect } from "effect";
 import { DEFAULT_ACCESS } from "~/lib/deployment-text";
@@ -30,6 +32,7 @@ import { insertVersion, type VersionSource } from "~/lib/versions";
 import { Database, sql } from "~/server/database";
 import { fail } from "~/server/http";
 import { Storage, tryStorage } from "~/server/storage";
+import type { SiteManifest } from "~/lib/site-manifest";
 
 export type PublishInput = PublishTargetInput & {
   files: Array<IncomingFile>;
@@ -52,6 +55,11 @@ export type PublishedNap = {
   created: boolean;
   /** Who can view it. */
   visibility: Visibility;
+  /** With the network rule: the hosts its nap.json lists, and whether it is sealed. */
+  network?: string[];
+  sealed?: boolean;
+  /** Hosts its index.html loads scripts or stylesheets from that the rule blocks. */
+  blocked?: string[];
 };
 
 export type ExistingNap = {
@@ -191,6 +199,12 @@ export const publishFiles = Effect.fn("publishFiles")(function* (
     titleFromHtml(input.files.find((file) => file.path === "index.html")?.body),
   );
   yield* checkSourceCommit(target.existing, input.sourceCommit);
+  // Before storing anything: recordVersion checks again, for uploads stored by the agent.
+  const manifestFile = input.files.find((file) => file.path === MANIFEST_PATH);
+  if (network && manifestFile) {
+    const text = yield* tryStorage(() => manifestFile.body.text());
+    yield* checkSealed(parseManifest(parseJson(text)), target.kind);
+  }
 
   const storage = yield* Storage;
   const version = crypto.randomUUID();
@@ -241,6 +255,8 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
   const { slug, kind, title, existing } = target;
   const type: NapType = target.type ?? existing?.type ?? DEFAULT_NAP_TYPE;
   const { version } = input;
+  const manifest = network ? yield* siteManifest(slug, version) : null;
+  if (manifest) yield* checkSealed(manifest, kind);
   const sourceRepo = existing ? existing.sourceRepo : (input.sourceRepo ?? null);
   const versionRow = insertVersion({
     id: version,
@@ -325,8 +341,43 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
     previousVersion: existing?.currentVersion ?? null,
     created: !existing,
     visibility,
+    ...(manifest ? yield* networkNotes(slug, kind, version, manifest) : {}),
   } satisfies PublishedNap;
 });
+
+/**
+ * With the network rule: a sealed nap.json that lists what sealing takes away, or a sealed nap
+ * on its own host, is a 400.
+ */
+export const checkSealed = (manifest: SiteManifest, kind: string) => {
+  const conflict = sealedConflict(manifest, kind);
+  return conflict ? fail(400, conflict, { code: "sealed_conflict" }) : Effect.void;
+};
+
+/** For the publish message: what the network rule lets the new version load, and what not. */
+const networkNotes = Effect.fnUntraced(function* (
+  slug: string,
+  kind: SiteKind,
+  version: string,
+  manifest: SiteManifest,
+) {
+  const sealed = yield* isSealed(slug, kind, manifest);
+  const allowed = allowedHosts(slug, manifest, sealed);
+  const page = yield* (yield* Storage).get(objectKey(slug, version, "index.html"), {
+    range: { offset: 0, length: 256 * 1024 },
+  });
+  const html = page ? yield* tryStorage(() => page.text()) : "";
+  const blocked = linkedHosts(html).filter((host) => !matchesHost(host, allowed));
+  return { network: manifest.network, sealed, blocked };
+});
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
 
 /** The page's <title>, from the first 64 KB of index.html. */
 export const titleFromHtml = (file: Blob | undefined) =>

@@ -37,6 +37,11 @@ Everything you publish is a nap: "make me a nap", "I sent you a nap".
 - A deck of slides to present is a nap of type `slides` (`--type slides`): you write the slides, and Nap's slides shell shows and presents them. Read the `slides` topic before you make one.
 - Only a nap that needs one of these gets its own host (`--own-host`): localStorage or IndexedDB that lasts across reloads, cookies, service workers, client-side routing with real paths, root-absolute URLs that scripts build, or pointer lock. It is at `https://{{rootDomain}}/<name>` too, in a frame from its own origin. Read the `sites` topic first.
 
+<!-- if network -->
+
+A nap's pages can only load from and connect to Nap itself, the hosts this Nap allows for every nap ({{networkHosts}}), and the hosts the nap lists under `network` in `nap.json` at the root of the upload (a single-file nap that needs it becomes a folder with `index.html` and `nap.json`): `{ "network": ["api.example.com", "*.example.org"] }`, up to 20, https and wss only. That covers scripts, styles, fonts, images, media, fetch, WebSockets, workers, frames, and forms; links and popups are not limited. A blocked request fails with a "Content Security Policy" error in the browser console, and publishing warns about scripts and stylesheets from hosts that are not allowed. Bundle libraries and fonts rather than loading them from a CDN. `nap.fetch` has its own `fetch` list (`fetch` topic). A dashboard that shows data limited to a group must be sealed (`dashboards` topic).
+
+<!-- /if -->
 <!-- if sleep -->
 
 Naps fall asleep after {{sleepDays}} days without use. The API marks them `asleep: true`; publishing a version wakes them up.
