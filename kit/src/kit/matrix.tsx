@@ -80,9 +80,9 @@ export function Matrix({
               const fill = st?.fill ?? (cell ? 'outline' : 'empty')
               const style: CSSProperties =
                 fill === 'solid'
-                  ? { background: toneMix(tone, tone === 'neutral' ? 22 : 16), borderColor: toneMix(tone, tone === 'neutral' ? 40 : 55) }
+                  ? { background: toneMix(tone, tone === 'neutral' ? 22 : 16), borderColor: toneMix(tone, tone === 'neutral' ? 24 : 20) }
                   : fill === 'outline'
-                    ? { borderColor: tone === 'neutral' ? 'rgb(var(--ink) / 0.16)' : toneMix(tone, 50) }
+                    ? { borderColor: tone === 'neutral' ? 'rgb(var(--ink) / 0.14)' : toneMix(tone, 26) }
                     : fill === 'hatch'
                       ? { borderColor: 'rgb(var(--ink) / 0.1)' }
                       : { borderColor: 'transparent' }

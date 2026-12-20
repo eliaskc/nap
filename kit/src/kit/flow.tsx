@@ -294,13 +294,8 @@ export function Flow(props: FlowProps) {
             {l.band && (
               <div
                 aria-hidden
-                className="-mx-3 -my-3 rounded-[14px] border md:-mx-4"
-                style={{
-                  gridColumn: '1 / -1',
-                  gridRow: i + 1,
-                  borderColor: toneMix(l.tone ?? 'neutral', 30),
-                  background: toneMix(l.tone ?? 'neutral', 5),
-                }}
+                className="-mx-3 -my-3 rounded-(--surface-radius-inner) md:-mx-4"
+                style={{ gridColumn: '1 / -1', gridRow: i + 1, background: toneMix(l.tone ?? 'neutral', l.tone ? 6 : 8) }}
               />
             )}
             <div className="relative z-10 self-center pr-2" style={{ gridColumn: 1, gridRow: i + 1 }}>

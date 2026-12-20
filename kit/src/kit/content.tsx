@@ -137,7 +137,7 @@ export function StatRow({
 
 /* ─── emphasis blocks ─────────────────────────────────────────────────────── */
 
-/** The one thing to know. A calm block with a coloured label and larger text. */
+/** The one thing to know: a flat surface in a tone, a label in that tone, larger text. */
 export function Takeaway({
   label = 'In short',
   tone = 'peach',
@@ -150,13 +150,9 @@ export function Takeaway({
   className?: string
 }) {
   return (
-    <div
-      className={cn('relative overflow-hidden rounded-2xl border border-line bg-sheer px-5 py-5 md:px-7 md:py-6', className)}
-      style={{ backgroundImage: `linear-gradient(100deg, ${toneMix(tone, 7)}, transparent 55%)` }}
-    >
-      <span aria-hidden className="absolute inset-y-5 left-0 w-[2px] rounded-full md:inset-y-6" style={{ background: toneColor(tone) }} />
-      <div className="eyebrow mb-2.5 flex items-center gap-1.5" style={{ color: toneColor(tone) }}>
-        <Diamond filled /> {label}
+    <div className={cn('surface-toned px-5 pt-[18px] pb-5 md:pr-[22px]', className)} style={{ '--tone': toneColor(tone) } as CSSProperties}>
+      <div className="mb-2 text-[13px] leading-[18px] font-medium tracking-[-0.003em]" style={{ color: toneColor(tone) }}>
+        {label}
       </div>
       <div className="text-[18px] leading-[1.5] font-normal tracking-[-0.006em] text-pretty text-value md:text-[19.5px] md:leading-[1.5] [&_strong]:font-medium">
         {children}
@@ -173,7 +169,10 @@ const CALLOUT: Record<string, { tone: Tone; label: string }> = {
   bad: { tone: 'bad', label: 'Problem' },
 }
 
-/** A short aside in the text: note, warning, open question, or a good/bad outcome. */
+/**
+ * A short aside in the text: note, warning, open question, or a good/bad outcome. A flat surface
+ * in the kind's tone; the label's word carries the kind, so it never rests on colour alone.
+ */
 export function Callout({
   kind = 'note',
   label,
@@ -192,15 +191,14 @@ export function Callout({
   return (
     <div
       role={kind === 'warn' || kind === 'bad' ? 'note' : undefined}
-      className={cn('rounded-r-xl border-l-[1.5px] py-3.5 pr-4 pl-4 md:pl-5', className)}
-      style={{ borderColor: toneColor(c.tone), background: toneMix(c.tone, 6) }}
+      className={cn('surface-toned pt-3.5 pr-[18px] pb-[15px] pl-4', className)}
+      style={{ '--tone': toneColor(c.tone) } as CSSProperties}
     >
-      <div className="eyebrow mb-1.5 flex items-center gap-1.5" style={{ color: toneColor(c.tone) }}>
-        {kind === 'question' ? <Diamond /> : <span className="size-[6px] rounded-full bg-current" />}
+      <div className="mb-[5px] text-[13px] leading-[18px] font-medium tracking-[-0.003em]" style={{ color: toneColor(c.tone) }}>
         {label ?? c.label}
       </div>
-      {title && <div className="text-[15.5px] leading-[1.45] font-medium text-strong">{title}</div>}
-      {children && <div className={cn('text-[15px] leading-[1.55] text-body', title && 'mt-1')}>{children}</div>}
+      {title && <div className="text-[15px] leading-[1.35] font-medium tracking-[-0.006em] text-value">{title}</div>}
+      {children && <div className={cn('text-[14.5px] leading-[1.55] text-body', title && 'mt-[3px]')}>{children}</div>}
     </div>
   )
 }
@@ -433,23 +431,17 @@ export function Compare({
   const em = emphasis != null ? columns[emphasis] : undefined
   const emTone = em?.tone ?? 'teal'
   return (
-    <div data-wide={wide || undefined} className={cn('@container tnum', className)}>
+    <div data-wide={wide || undefined} className={cn('@container tnum', className)} style={{ '--tone': toneColor(emTone) } as CSSProperties}>
       {/* table */}
       <div className="hidden @2xl:block">
-        <div className={cn('relative', emphasis != null && 'pr-3')}>
+        <div className="relative">
+          {/* The emphasised column stands on a flat surface in its tone, inside the table. It
+              is under the rows, so every hairline runs through it. */}
           {emphasis != null && (
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-y-0 right-3 left-0 grid gap-x-6"
-              style={grid}
-            >
+            <div aria-hidden className="pointer-events-none absolute inset-0 grid gap-x-6" style={grid}>
               <div
-                className="-mx-3 rounded-xl border"
-                style={{
-                  gridColumn: emphasis + 2,
-                  borderColor: toneMix(emTone, 30),
-                  background: toneMix(emTone, 5),
-                }}
+                className={cn('surface-toned rounded-(--surface-radius-inner)! -ml-3', emphasis < columns.length - 1 && '-mr-3')}
+                style={{ gridColumn: emphasis + 2 }}
               />
             </div>
           )}
@@ -471,7 +463,7 @@ export function Compare({
                 {r.note && <div className="mt-0.5 text-[12.5px] font-normal text-quiet">{r.note}</div>}
               </div>
               {columns.map((_, ci) => (
-                <div key={ci} className={cn('min-w-0 text-[14px] leading-[1.5]', ci === emphasis ? 'text-strong' : 'text-body')}>
+                <div key={ci} className={cn('min-w-0 text-[14px] leading-[1.5]', ci === emphasis ? 'font-medium text-value' : 'text-body')}>
                   {r.cells[ci]}
                 </div>
               ))}
@@ -487,14 +479,18 @@ export function Compare({
             {r.note && <div className="text-[12.5px] text-quiet">{r.note}</div>}
             <dl className="mt-2 flex flex-col gap-1.5">
               {columns.map((c, ci) => (
-                <div key={ci} className="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
+                <div
+                  key={ci}
+                  className={cn('grid grid-cols-[88px_minmax(0,1fr)] gap-3', ci === emphasis && '-mx-2 rounded-lg px-2 py-[3px]')}
+                  style={ci === emphasis ? { background: toneMix(emTone, 8) } : undefined}
+                >
                   <dt
                     className="pt-[3px] text-[10.5px] leading-[15px] font-medium tracking-[0.1em] uppercase"
                     style={{ color: ci === emphasis ? toneColor(emTone) : 'rgb(var(--ink) / 0.45)' }}
                   >
                     {c.label}
                   </dt>
-                  <dd className={cn('text-[14px] leading-[1.5]', ci === emphasis ? 'text-strong' : 'text-body')}>{r.cells[ci]}</dd>
+                  <dd className={cn('text-[14px] leading-[1.5]', ci === emphasis ? 'font-medium text-value' : 'text-body')}>{r.cells[ci]}</dd>
                 </div>
               ))}
             </dl>
