@@ -29,6 +29,8 @@ node scripts/shot.mjs out.png 1400 dark full   # screenshot dist/index.html; 390
 - `pnpm build` type-checks first (`tsc -b`), then bundles. A type error stops the build.
 - `src/examples/KitchenSink.tsx` renders every component with sample content. It is a good place
   to copy usage from; it is not part of a normal build (`pnpm build:kitchen` builds it separately).
+  Next to it are two small whole pages: `BoardExample.tsx` (a page that opens on a board, `/?board`)
+  and `WovenExample.tsx` (tiles woven into the sections, `/?woven`), and `TileRecipes.tsx`.
 - The page runs in an iframe under the Nap bar. Light/dark follows the system through the script
   in `index.html`; there is no toggle. Every link that leaves the page opens in a new tab
   (`KitRoot` in `main.tsx` does this), so plain `<a href>` is fine. Don't use `window.top`, and
@@ -112,15 +114,45 @@ Never hard-code hex.
   transitions too, so don't add `transition-*` next to it) and `press-row` (a tint for full-width rows).
 - Scrollbars are styled everywhere (page, diagrams, menus): no track and a slim rounded thumb in
   ink that darkens on hover, in both modes. Hide one with `no-scrollbar`; don't restyle them per element.
-- Radii: boxes 12 px, cards 14–20 px, pills full. Motion: `ease` from `@/kit` (`[0.22, 1, 0.36, 1]`),
-  also the default curve of every Tailwind `transition-*` class (`ease-out-soft`).
+- Radii: 22 px for a surface on the page, 12 px for anything inside one (see Surfaces), pills
+  full. Motion: `ease` from `@/kit` (`[0.22, 1, 0.36, 1]`), also the default curve of every
+  Tailwind `transition-*` class (`ease-out-soft`).
+
+### Surfaces
+
+Everything boxed stands on one of three surfaces, so a page's boxes look like one family. Use the
+same classes for your own boxes instead of a border and a background.
+
+| Surface | Class | Is | Kit parts on it |
+| --- | --- | --- | --- |
+| Raised | `surface-raised` | paper, a hairline ring and a soft lift | tiles, `Figure frame`, diagram frames, `QuoteCards` |
+| Flat | `surface-flat` | paper and a ring, no lift | `Code`, `Diff`, `Tree`, card `Disclosure`, detail panels, dashboard `Panel` and `Metric` |
+| Toned | `surface-toned` | flat, tinted with `--tone` | `Callout`, `Takeaway`, `Compare`'s emphasised column |
+| Ruled | none | no box: hairlines between rows | `StatRow`, `KeyValue`, `Compare`, `Facts`, tables |
+
+- Raised is for a thing to look at (a picture, a tile, a quote); flat for a thing to read or use
+  (code, a panel, a control); ruled for rows of facts. Text that is only text gets no surface.
+- A surface gets the 22 px corner by itself, and the 12 px one when it is inside another surface
+  or a tile. Don't set a radius on it, and don't nest more than one level.
+- `surface-toned` takes its colour from `--tone`: `style={{ '--tone': 'var(--warn)' }}`.
+- The values are tokens (`--surface-radius`, `--surface-fill`, `--surface-ring`, `--surface-lift`,
+  …), so a theme can change the depth for every part at once.
+
+```tsx
+<div className="surface-flat p-4">A box of your own.</div>
+```
 
 ## Page
 
 **`Page`**: the shell: faint background glow, a readable column, and a sticky side index on
 desktop built from the `Section`s inside it. Direct children flow in a 680 px text column;
 diagrams, charts and `Wide` span the full width; `MarginNote`s float into the right margin.
-Props: `indexTitle`, `indexFooter`, `index` (default true), `glow`, `width`.
+Props: `indexTitle`, `indexFooter`, `index` (default true), `numbered` (default true), `glow`,
+`width`, and for a page that opens on a board `lead`, `topline`, `divider`, `back` (see Bento).
+
+With two or more main sections the page is numbered: `01` in its own gutter before each entry of
+the index, and the same number opening the section's eyebrow. The index is headed "On this
+page" unless you pass `indexTitle`, and scrolls on its own when it is taller than the window.
 
 `width` is how far the content goes: `text` (the default, a 980 px column), `wide` (1320 px) or
 `full` (the whole window). Use `wide` or `full` with `index={false}` for pages that are more a
@@ -134,14 +166,20 @@ to fill in.
 ```
 
 **`Section`**: a titled part; registers itself in the index. Props: `title`, `eyebrow`, `lede`,
-`level` (2 or 3), `index` (label, or `false`), `id`.
+`level` (2 or 3), `index` (label, or `false`), `id`. On a numbered page the eyebrow reads
+"02 · The plan". Without an `eyebrow` it shows the `index` label when that differs from the
+title, and otherwise only the number, so a short `index` label is all a section needs.
 
 ```tsx
 <Section eyebrow="The plan" title="Three tracks" lede="A and B run in parallel.">…</Section>
+<Section index="What it cost" title="£41k a year, against what it took to collect it">…</Section>
 ```
 
-**`Title`**: the page `h1` with optional `eyebrow`; `size="md"` for a smaller one.
+**`Title`**: the page `h1`. `eyebrow` is one quiet sentence-case line above it (what this is,
+whose, when); `size="md"` for a smaller title.
 **`Lede`**: larger intro paragraph; `<strong>` goes to full brightness.
+**`Facts`**: a strip of three to five facts under the lede (who, how long, how many, when).
+`items` (`value`, `label`). A number that needs explaining is a `Stat`.
 **`Eyebrow`**: uppercase tracked label; `tone`.
 **`Prose`**: typography for plain HTML: p, ul, ol, table, code, pre, blockquote, h3, h4, a, hr.
 Running text keeps to about 72 characters a line (34em); tables and code use the full column,
@@ -149,8 +187,9 @@ and table cells use tabular numbers.
 **`Wide`**: makes any block span the full content width.
 
 ```tsx
-<Title eyebrow="Recommendation">Blobs to GCS now.</Title>
+<Title eyebrow="Recommendation · backend storage">Blobs to GCS now.</Title>
 <Lede>Build a <strong>general Vault</strong> …</Lede>
+<Facts items={[{ value: '≈ $145k', label: 'saved per year' }, { value: '2 months', label: 'to pay for itself' }]} />
 <Prose><p>…</p><ul><li>…</li></ul></Prose>
 ```
 
@@ -167,13 +206,15 @@ and table cells use tabular numbers.
 <StatRow items={[{ value: '−88', unit: '%', note: 'Datastore storage' }, { value: '1', unit: '×', note: 'copies' }]} />
 ```
 
-**`Takeaway`**: the one thing to know, larger text with a coloured label. `label`, `tone`.
+**`Takeaway`**: the one thing to know: larger text on a toned surface, with a small label
+(default "In short"). `label`, `tone`.
 
 ```tsx
 <Takeaway>Move the blobs now; it pays for itself in two months.</Takeaway>
 ```
 
-**`Callout`**: an aside: `kind` `note` | `warn` | `question` | `good` | `bad`; `title`, `label`.
+**`Callout`**: an aside on a toned surface: `kind` `note` | `warn` | `question` | `good` | `bad`;
+`title`, `label` (the small line that names the kind).
 
 ```tsx
 <Callout kind="question" title="Regional or dual-region?">Decide before the backfill.</Callout>
@@ -199,7 +240,8 @@ directly before the block it belongs to. `label`, `title`, `tone` (default peach
 ```
 
 **`Compare`**: before/after, A/B or options as rows. A table on wide screens, cards on phones.
-`columns` (`label`, `sub`, `tone`), `rows` (`label`, `cells[]`, `note`), `emphasis` (column index).
+`columns` (`label`, `sub`, `tone`), `rows` (`label`, `cells[]`, `note`), `emphasis` (column index:
+that column stands on a toned surface, in its `tone`).
 
 ```tsx
 <Compare emphasis={1} columns={[{ label: 'Today' }, { label: 'After', tone: 'teal' }]}
@@ -226,7 +268,255 @@ directly before the block it belongs to. `label`, `title`, `tone` (default peach
 <KeyValue items={[{ k: 'Bucket', v: 'app-events', mono: true }, { k: 'Owner', v: 'Backend' }]} />
 ```
 
+**`QuoteCards`**: voices side by side as raised cards, two per row from a tablet up. `quotes`
+(`text`, `by`), `wide`. One quote inside running text is a `<blockquote>` in `Prose`.
+
+```tsx
+<QuoteCards quotes={[{ text: 'I had not been in for two years because of one book.', by: 'Reader, Northside' }, { text: '…', by: '…' }]} />
+```
+
 **`Legend`**: small key: `items` (`label`, `tone` or `color`, `kind` `line`|`dashed`|`box`|`dot`|`hatch`).
+
+## Bento (`Bento`, `Tile`)
+
+A board of tiles: the few things worth seeing first, each in its own cell. A page uses tiles in
+one of two ways, or not at all (the plain page is the default); never both on one page.
+
+- **A board in front** (`Page lead={<Bento id="board">…</Bento>}`): the page opens on the board,
+  across the full width, above the index. The title is the `h1` in the hero tile, so leave
+  `Title` out; nothing sits above the board but one quiet line (`topline`). What follows may be
+  long, short or nothing. `src/examples/BoardExample.tsx`.
+- **Woven** (a `Bento` inside a `Section`): a normal page, where a section sets its words beside
+  its tiles with `TileText`. Use it where words and pictures are read together; a table, a list
+  of steps or a long argument stays a plain section. `src/examples/WovenExample.tsx`.
+
+A tile holds **one thing and one label**: a number, a drawing, a sentence, a quote, a screenshot.
+A board needs no conclusion and its tiles need not cover the topic. Six to nine tiles is a board;
+more is a dashboard.
+
+```tsx
+<Page lead={<Board />} topline="City Library · Read-out" divider="Full read-out" back={{ to: 'board', label: 'Summary' }}>
+  <Section id="changed" index="What we changed" title="A late book costs nothing">…</Section>
+  <Section id="back" index="What came back" title="More books, and more people">…</Section>
+</Page>
+
+// Board:
+<Bento id="board" row={84}>
+  <Tile id="t-title" c={6} r={4} look="hero" to="changed" label="Six months without late fees: go to What we changed">
+    <h1 className="mt-auto …">Six months without late fees</h1>
+  </Tile>
+  <Tile id="t-back" c={3} r={2} to="back" label="31% more overdue books returned: go to What came back">
+    <BigNumber num="31" pre="+" unit="%" label="overdue books returned" />
+  </Tile>
+  <Tile id="t-cost" c={4} r={2} look="tone" tone="warn" to="cost" label="£41k of fines given up: go to What it cost">…</Tile>
+</Bento>
+
+// Woven, inside a Section:
+<Bento row={80}>
+  <TileText c={5} r={4}><p>You enter your email address and we send a code. …</p></TileText>
+  <Tile c={7} r={2}>…</Tile>
+  <Tile c={7} r={2}>…</Tile>
+</Bento>
+```
+
+**`Page` with a board.** `lead` is the board. `topline` is the one line above it. `divider` is a
+labelled rule between the board and the text ("Full read-out"); leave it out when little
+follows. `back={{ to: 'board', label: 'Summary' }}` gives every main section a link back to the
+board, which rings the tile the reader came from (the tile needs an `id`). With one section or
+none there is no index, no numbering and no back link, and the text starts at the board's left
+edge.
+
+**`Bento`**: 12 columns from 940 px of its own width, 8 from 560 px, 4 below; the grid fills
+holes. `row` is the height of one row in px (`rowM`, `rowS` for tablet and phone), `id`. Only
+tiles inside.
+
+**`Tile`**: `c`, `r` are columns and rows on a desktop; `cm`/`rm` (of 8) and `cs`/`rs` (`cs` 2 or
+4, of 4) override the tablet and phone defaults; `at={[col, row]}` pins a desktop place. Check
+the board at all three widths: every row must be full.
+
+| `look` | For |
+| --- | --- |
+| `paper` (default) | almost every tile |
+| `tone` + `tone="warn"` | one warning or one win; at most two per board |
+| `hero` | the one tile that carries the title: a deep ground with a light at its foot |
+| `ink` | one short line, inverted; at most one per board |
+| `bare` | no surface (what `TileText` uses) |
+
+The hero and ink colours are tokens (`--night`, `--night-on`, `--sun`, `--sun-halo`, `--inverse`,
+`--inverse-on`), mixed from the theme's accents unless a theme sets them.
+
+**`TileText`**: running text as a cell of the board, with `Prose` typography and no surface.
+Same spans as `Tile` (default `c={5} r={3}`); it may grow its rows, and is full width on a
+tablet and a phone.
+
+**Pressing.** `to="section-id"` makes the tile a button with a small arrow in its corner, and
+needs `label`. Nothing moves on hover; the arrow darkens. Give `to` to every tile of a board or
+to none: none when one section or nothing follows. Jumps never change the URL or its hash; for
+your own links use `go(id)` and `goBack(boardId)`.
+
+**`fit`** (default on): the tile keeps to its cell and its content is drawn to fit. Turn it off
+only for text that must be allowed to grow the row.
+
+### What goes in a tile
+
+Ready-made, for words and numbers:
+
+| Part | What it is |
+| --- | --- |
+| `TileLabel` | The tile's one label, sentence case, 15 px medium. `sub` adds a quieter 13 px line. `center`. |
+| `TileNumber` | A number in the tile's number face. `size`: `fill` (alone in the tile), `share` (with a drawing behind or beside it, the default), `inset` (inside a drawing). `pre`, `unit` are set small beside it. `tone` colours it; `fade` fades it toward its foot. |
+| `BigNumber` | The whole tile is a number: `num`, `pre`, `unit`, `label`, `sub`, `tone`, `fade` (default on), `max`. |
+| `Line` | The whole tile is one short sentence on one line, with an optional `icon`. For a one-row tile. |
+| `Quote` | A short quote set large, `by` at the foot, marks in `tone`. |
+
+### Drawing a tile's picture
+
+The kit has **no ready-made drawings**, on purpose. The aim is an Apple-level bento (`design`
+topic), and that comes from pictures made for the page. A tile's picture is the subject made visible:
+the object, the control, the document, the screen that the page is about, drawn for that tile.
+On a page about late fees it is the date-due slip with its stamps; on a page about sign-in
+codes, the six boxes half typed (both in the examples). A generic chart or an icon dropped in a
+cell says nothing a number would not. Take the time: decide what the thing looks like, which
+detail makes it recognisable, and what the tile says with it. Don't put `@/kit/charts` in a
+tile: axes, legends and tooltips are too much for a cell.
+
+**1. Colour from the tile, never fixed.** Import `tile` and use its values for `fill`, `stroke`,
+`color` and `background`. They follow the tile's look, so the same drawing works on paper, on a
+tone, on ink and on the hero, in every theme and in dark.
+
+| | Use for |
+| --- | --- |
+| `tile.on` | text, the main mark |
+| `tile.on2` | a second series, quiet text |
+| `tile.on3` | baselines, a comparison line |
+| `tile.on4` | tracks, empty marks, hairlines inside the tile |
+| `tile.accent` | the one thing the tile is about (on a `tone` tile, the tone) |
+| `tile.accent2` | what it is compared with |
+| `tile.bg` | the tile's own fill, for gaps and outlines around marks |
+
+A status colour (`var(--bad)`, `var(--warn)`, `var(--good)`) is right for a loss, a risk or a
+win. Nothing else: no hex values, no second accent.
+
+**2. Size from the tile.** Text and CSS shapes size in the tile's units: `cqw` and `cqh` are 1%
+of the tile's width and height. Always clamp, and take the smaller of the two so the content
+fits a wide tile and a tall one: `fontSize: 'clamp(19px, min(7.5cqw, 26cqh), 40px)'`. Use
+`TileNumber`'s sizes for numbers and `TileLabel` for labels; don't invent other steps for them.
+An SVG with a `viewBox` scales by itself (`className="aspect-square max-h-full min-h-0"`). When
+a drawing needs real pixels, so strokes and text keep their size, use `TileDraw`: it takes the
+space the label leaves, measures it, and gives your function `w` and `h`; `bleed` runs it to the
+tile's left, right and bottom edges. `useSize()` is the same measurement for an element of your
+own.
+
+**3. One picture, no furniture.** No axes, gridlines, legends or tooltips. At most two values
+written into the drawing. Say what it shows in `label` (`TileDraw`) or
+`role="img" aria-label="…"`.
+
+### Recipes
+
+Starting points for the common plain pictures, not a list to choose from: reach for one only when the
+subject really is a share, a count or a trend, and change it until it is about your content.
+They are the functions in `src/examples/TileRecipes.tsx`, shown on one board in the kitchen sink.
+
+**A share as a ring**, the number in the middle:
+
+```tsx
+export function RingRecipe({ value }: { value: number }) {
+  const C = 2 * Math.PI * 50
+  return (
+    <div className="relative mx-auto aspect-square max-h-full min-h-0">
+      <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden>
+        <circle cx="60" cy="60" r="50" fill="none" stroke={tile.on4} strokeWidth="9" />
+        <circle cx="60" cy="60" r="50" fill="none" stroke={tile.accent} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(value / 100) * C} ${C}`} />
+      </svg>
+      <div className="absolute inset-0 grid place-items-center">
+        <TileNumber size="inset" unit="%">
+          {value}
+        </TileNumber>
+      </div>
+    </div>
+  )
+}
+```
+
+**"x in every 100" as dots:**
+
+```tsx
+export function DotsRecipe({ base, value }: { base: number; value: number }) {
+  return (
+    <svg viewBox="0 0 100 100" className="mx-auto aspect-square max-h-full min-h-0" role="img" aria-label={`${value} of 100, up from ${base}`}>
+      {Array.from({ length: 100 }, (_, i) => (
+        <circle key={i} cx={5 + (i % 10) * 10} cy={95 - Math.floor(i / 10) * 10} r={3.3} fill={i < base ? tile.on3 : i < value ? tile.accent : tile.on4} />
+      ))}
+    </svg>
+  )
+}
+```
+
+**A few bars with their values** (plain elements, no SVG):
+
+```tsx
+export function BarsRecipe({ rows, max }: { rows: Array<{ label: string; value: number; head?: boolean }>; max: number }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col justify-between" role="img" aria-label={rows.map((r) => `${r.label} ${r.value}`).join(', ')}>
+      {rows.map((r) => (
+        <div key={r.label} className="grid grid-cols-[minmax(56px,34%)_minmax(0,1fr)_30px] items-center gap-2.5 text-[13px] leading-[1.2]">
+          <div className="truncate" style={{ color: r.head ? tile.on : tile.on2 }}>
+            {r.label}
+          </div>
+          <div className="h-[9px] rounded-full" style={{ width: `${(r.value / max) * 100}%`, background: r.head ? tile.accent : tile.accent2 }} />
+          <div className="tnum text-right font-medium">{r.value}</div>
+        </div>
+      ))}
+    </div>
+  )
+}
+```
+
+**A number over its curve** (`TileDraw`, in a `tone` tile under a `TileLabel` and a `TileNumber`):
+
+```tsx
+export function AreaRecipe({ values, label }: { values: number[]; label: string }) {
+  const lo = Math.min(...values)
+  const hi = Math.max(...values)
+  return (
+    <TileDraw bleed label={label}>
+      {({ w, h }) => {
+        const pts = values.map((v, i) => `${(i / (values.length - 1)) * w},${h - 4 - ((v - lo) / (hi - lo)) * (h - 12)}`).join(' ')
+        return (
+          <>
+            <polygon points={`0,${h} ${pts} ${w},${h}`} fill={tile.on4} />
+            <polyline points={pts} fill="none" stroke={tile.accent} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        )
+      }}
+    </TileDraw>
+  )
+}
+```
+
+**A sentence that is the tile** (a verdict, a status):
+
+```tsx
+export function SentenceRecipe({ children }: { children: string }) {
+  return (
+    <div className="my-auto leading-[1.08] tracking-[-0.03em] text-balance" style={{ fontSize: 'clamp(19px, min(7.5cqw, 26cqh), 40px)' }}>
+      {children}
+    </div>
+  )
+}
+```
+
+**A screenshot:** an `<img>` with `className="size-full object-cover"` as the tile's only child,
+with `alt`. For a phone screen, draw the frame yourself (a rounded box in `tile.on`, the screen
+inside it) and size its contents in `cqw`.
+
+### Before you ship a board
+
+- Every tile holds one thing and one label, and is readable without the text below.
+- Every picture is about this page's subject, and no two neighbours are the same kind.
+- 1400, 820 and 390 wide: every row full, nothing clipped, no text under 12 px.
+- Light and dark, and every theme: no fixed colours anywhere.
+- Every tile has `to`, or none does.
 
 ## Diagrams
 
@@ -507,7 +797,10 @@ Highlights backend. If a page needs `Code` but must stay small, render a plain
 
 ## Media
 
-**`Figure`**: an image (`src`, `alt`) or any visual (children) with `caption`, `credit`, `frame`, `wide`.
+**`Figure`**: an image (`src`, `alt`) or any visual (children) with `caption`, `credit`, `frame`
+(a raised surface), `wide`. With `title` the figure is one object: the title, an optional `meta`
+at its right (the unit, the period), the visual and the caption all inside the frame. Use that
+for charts and drawings; a screenshot needs no title.
 **`Lightbox`**: thumbnail grid that opens full-size; arrow keys and buttons move, Esc closes.
 `images` (`src`, `alt`, `label`, `caption`), `columns`, `aspect` (e.g. `"9 / 19.5"`), `fit`.
 **`PhoneFrame`**: iPhone-shaped frame for a screenshot (`src`) or live children; `width`, `caption`.
@@ -515,14 +808,15 @@ Highlights backend. If a page needs `Code` but must stay small, render a plain
 ```tsx
 import shot from './assets/onboarding.png'
 <Figure src={shot} alt="Onboarding step 2" caption="Step 2 asks for the alarm time." frame />
+<Figure title="Cards used again after a year away" meta="per month" caption="The peak is the month the debts were cleared.">…</Figure>
 <Lightbox columns={4} aspect="9 / 19.5" images={[{ src: shot, label: 'Step 2' }]} />
 <PhoneFrame src={shot} width={240} />
 ```
 
 ## Accessibility and motion
 
-Focus rings are visible (teal outline). Disclosures, nodes with detail, matrix cells and tabs are
-real buttons with ARIA state; Segmented and Picker are radio groups with arrow keys.
+Focus rings are visible (teal outline). Disclosures, nodes with detail, matrix cells, tabs and
+tiles with `to` are real buttons with ARIA state; Segmented and Picker are radio groups with arrow keys.
 `prefers-reduced-motion` removes movement and scale (presses, popup zoom, Reveal's height,
 Motion transforms) but keeps opacity and colour fades. `Reveal`/`Disclosure` are
 pure CSS; `motion` is only loaded by `Segmented`/`StageSwitcher`, `torph` only by `Morph`.

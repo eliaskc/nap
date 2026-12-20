@@ -189,3 +189,19 @@ test("seasonal themes: the default in season, not offered outside it", () => {
     /use "advent" or MM-DD/,
   );
 });
+
+test("the tile recipes in KIT.md are the code in the kit's TileRecipes example", () => {
+  const guide = readFileSync(new URL("../kit/KIT.md", import.meta.url), "utf8");
+  const code = readFileSync(
+    new URL("../kit/src/examples/TileRecipes.tsx", import.meta.url),
+    "utf8",
+  );
+  const recipes = guide.slice(
+    guide.indexOf("\n### Recipes\n"),
+    guide.indexOf("\n### Before you ship a board\n"),
+  );
+  const blocks = [...recipes.matchAll(/```tsx\n([\s\S]*?)\n```/g)].map((match) => match[1]);
+  assert.ok(blocks.length >= 5, "KIT.md has its recipes");
+  for (const block of blocks)
+    assert.ok(code.includes(block), `not in TileRecipes.tsx:\n${block.slice(0, 80)}`);
+});

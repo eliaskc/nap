@@ -23,6 +23,28 @@ For a page that is mostly content, start from this Nap's kit: a ready React proj
 6. Readability and a clear hierarchy come first. The page is finished at rest, readable in light and dark, and on a phone.
 7. Give the page character where seeing beats reading, and keep everything around it calm. Content is there when the page opens; motion shows a change.
 
+## How the page opens
+
+A page from the kit opens, and is laid out, in one of three ways. Pick one for the whole page.
+
+- **Plain** is the default and the cheapest: a title, a lede, and sections in a column with an index beside them. Most pages should be this. It is not the lesser choice.
+- **A board in front**: the page opens on a board of tiles, the few things worth seeing first, each in its own cell. The title is in the largest tile and nothing sits above the board but one quiet line. What follows the board may be long, short or nothing at all.
+- **Tiles woven into the body**: a plain page where some sections set their words beside a few tiles, because there the words and the pictures are read together. Other sections of the same page stay plain.
+
+Do not put a board in front of a page that also weaves tiles into its sections. A board is not a summary that needs a conclusion, and it is not for one kind of content: it can present a result, a plan, a person, a place or a product.
+
+## Tiles are designed, not filled in
+
+Aim for an Apple-level bento: every tile composed and finished with the care of a keynote slide, on a page people still read for its content. That level of craft is the aim whenever a page has tiles, not an extra.
+
+- A tile shows one thing, and shows it well. The best picture is usually the subject itself made visible: the object, the control, the document or the screen the page is about, drawn for that one tile. Ask what the thing looks like in the world, and draw that.
+- A generic chart, a progress ring or an icon dropped in a cell is rarely it: it tells the reader nothing that the number beside it does not.
+- Design each tile on its own: what it says, which detail makes the thing recognisable, how it sits in its cell at every width. Then look at the board as a whole: one tile leads, and no two neighbours are the same kind of picture.
+- A plain number or one sentence is a fine tile when the number or the sentence is the point. Not every tile needs a drawing; every tile needs the same finish.
+- The recipes in the `kit` topic (a ring, dots, bars, a curve) are starting points for when the subject really is a share, a count or a trend. They are not a list to choose from.
+
+How to build a board and draw in a tile is in the `kit` topic (Bento); the kit's `src/examples/BoardExample.tsx` and `WovenExample.tsx` are small whole pages to read first.
+
 ## Themes
 
 A Nap may have more than one theme, such as a plain one and a more expressive one. A page built from the kit's tokens works in all of them, and each viewer picks theirs in the Nap bar (`kit` topic, Theme). Leave a page switchable unless it has its own colours or art; then build it for one theme only.
