@@ -156,7 +156,11 @@ test("an extension gets the path, the page, the viewer, and only its own secrets
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
 });
 
-test("an extension hears which of the deployment's groups the viewer is in", async () => {
+test("an extension hears which of the deployment's groups the viewer is in", async (t) => {
+  // Without the network rule, every nap hears them (with it, only sealed ones: sealed.test.mjs).
+  const previous = napConfig.network;
+  napConfig.network = undefined;
+  t.after(() => (napConfig.network = previous));
   const env = environment();
   const groups = {
     revenue: ["someone@example.com", " Owner@Example.com "],

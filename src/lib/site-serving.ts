@@ -1,4 +1,4 @@
-import { allowedHosts, networkPolicy } from "~/lib/network";
+import { allowedHosts, networkPolicy, networkRule } from "~/lib/network";
 import { asleep, lastActive, recordActivity } from "~/lib/sleep";
 import { Effect } from "effect";
 import { getIdentity, objectKey } from "~/lib/nap-server";
@@ -157,7 +157,9 @@ export const serveUploadedSite = Effect.fn("serveUploadedSite")(function* (
   const policy = networkPolicy(
     options.viewerOrigin ? `frame-ancestors 'self' ${options.viewerOrigin}` : "",
     { url },
-    allowedHosts(nap.slug, manifest, false),
+    allowedHosts(nap.slug, manifest, false, networkRule()),
+    false,
+    networkRule(),
   );
   if (policy) headers.set("content-security-policy", policy);
   if (!options.viewerOrigin) return new Response(object.body, { headers });

@@ -1,5 +1,5 @@
 import { MANIFEST_PATH, parseManifest, sealedConflict, siteManifest } from "~/lib/site-manifest";
-import { allowedHosts, isSealed, linkedHosts, matchesHost, network } from "~/lib/network";
+import { allowedHosts, isSealed, linkedHosts, matchesHost, networkRule } from "~/lib/network";
 import { publishActivity } from "~/lib/sleep";
 import { Effect } from "effect";
 import { DEFAULT_ACCESS } from "~/lib/deployment-text";
@@ -201,7 +201,7 @@ export const publishFiles = Effect.fn("publishFiles")(function* (
   yield* checkSourceCommit(target.existing, input.sourceCommit);
   // Before storing anything: recordVersion checks again, for uploads stored by the agent.
   const manifestFile = input.files.find((file) => file.path === MANIFEST_PATH);
-  if (network && manifestFile) {
+  if (networkRule() && manifestFile) {
     const text = yield* tryStorage(() => manifestFile.body.text());
     yield* checkSealed(parseManifest(parseJson(text)), target.kind);
   }
@@ -255,7 +255,18 @@ export const recordVersion = Effect.fn("recordVersion")(function* (
   const { slug, kind, title, existing } = target;
   const type: NapType = target.type ?? existing?.type ?? DEFAULT_NAP_TYPE;
   const { version } = input;
-  const manifest = network ? yield* siteManifest(slug, version) : null;
+  // A conflict is refused for the author's sake; serving enforces sealing either way
+  // (network.ts), so a nap.json that cannot be read now does not stop the publish.
+  const manifest = networkRule()
+    ? yield* siteManifest(slug, version).pipe(
+        Effect.catchTag("StorageError", (error) =>
+          Effect.logWarning("Could not read nap.json to check sealing", error).pipe(
+            Effect.annotateLogs({ slug, version }),
+            Effect.as(null),
+          ),
+        ),
+      )
+    : null;
   if (manifest) yield* checkSealed(manifest, kind);
   const sourceRepo = existing ? existing.sourceRepo : (input.sourceRepo ?? null);
   const versionRow = insertVersion({
@@ -362,11 +373,14 @@ const networkNotes = Effect.fnUntraced(function* (
   manifest: SiteManifest,
 ) {
   const sealed = yield* isSealed(slug, kind, manifest);
-  const allowed = allowedHosts(slug, manifest, sealed);
-  const page = yield* (yield* Storage).get(objectKey(slug, version, "index.html"), {
-    range: { offset: 0, length: 256 * 1024 },
-  });
-  const html = page ? yield* tryStorage(() => page.text()) : "";
+  const allowed = allowedHosts(slug, manifest, sealed, networkRule());
+  // Only for a warning, after the version is live: a read that fails warns about nothing.
+  const html = yield* Effect.gen(function* () {
+    const page = yield* (yield* Storage).get(objectKey(slug, version, "index.html"), {
+      range: { offset: 0, length: 256 * 1024 },
+    });
+    return page ? yield* tryStorage(() => page.text()) : "";
+  }).pipe(Effect.catchTag("StorageError", () => Effect.succeed("")));
   const blocked = linkedHosts(html).filter((host) => !matchesHost(host, allowed));
   return { network: manifest.network, sealed, blocked };
 });

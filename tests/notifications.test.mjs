@@ -64,6 +64,8 @@ crypto.DigestStream ??= class extends WritableStream {
 };
 
 const { napConfig } = await import("../nap.config.ts");
+// Image links last as long as a nap could stay awake (sleep.ts reads it once, at load).
+napConfig.sleep = {};
 const { sendNotification, saveWebTarget, saveApnsTarget, saveFcmTarget, handleNotifyRequest } =
   await import("../src/lib/notifications.ts");
 const { runNap, respond } = await import("../src/server/runtime.ts");

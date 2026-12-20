@@ -21,6 +21,9 @@ registerHooks({
     return next(specifier, context);
   },
 });
+const { napConfig } = await import("../nap.config.ts");
+// These naps are not sealed, whatever the instance lists; one test below turns the rule on.
+napConfig.network = undefined;
 const { handleRtcRequest, STUN_ONLY, usableServers } = await import("../src/lib/site-rtc.ts");
 const { respond, runNap } = await import("../src/server/runtime.ts");
 const { siteManifest } = await import("../src/lib/site-manifest.ts");
@@ -28,7 +31,7 @@ const { siteManifest } = await import("../src/lib/site-manifest.ts");
 const OWNER = "owner@example.com";
 const OTHER = "other@example.com";
 
-function database() {
+function database(version = "v1") {
   const sqlite = new DatabaseSync(":memory:");
   for (const file of readdirSync("migrations").sort()) {
     sqlite.exec(readFileSync(`migrations/${file}`, "utf8"));
@@ -37,7 +40,8 @@ function database() {
     INSERT INTO sites (slug, title, created_by_email, updated_by_email, current_version, sort_order,
       visibility)
       VALUES ('open', 'Open', '${OWNER}', '${OWNER}', 'v1', 1, 'everyone'),
-             ('private', 'Private', '${OWNER}', '${OWNER}', 'v1', 2, 'selected');`);
+             ('private', 'Private', '${OWNER}', '${OWNER}', 'v1', 2, 'selected');
+    UPDATE sites SET kind = 'artifact', current_version = '${version}';`);
   return {
     prepare(sql) {
       let args = [];
@@ -63,6 +67,10 @@ function database() {
 
 const TURN = { NAP_TURN_KEY_ID: "key", NAP_TURN_KEY_API_TOKEN: "secret" };
 
+/** Naps without a nap.json, so the instance's network rule (sealing) changes nothing here. */
+const NO_FILES = { get: async () => null };
+const environment = (more = {}) => ({ DB: database(), SITES: NO_FILES, ...more });
+
 async function rtc(env, { slug = "open", email = OTHER, method = "GET" } = {}) {
   const request = new Request(`https://${slug}.nap.test/_nap/rtc`, { method });
   const response = await respond(env, handleRtcRequest(slug, request, { email, name: email }));
@@ -84,7 +92,7 @@ function mockFetch(t, answer) {
 }
 
 test("rtc: GET only, and only for people who can view the site", async () => {
-  const env = { DB: database() };
+  const env = environment();
   assert.equal((await rtc(env, { method: "POST" })).status, 405);
   assert.equal((await rtc(env, { slug: "private" })).status, 404);
   assert.equal((await rtc(env, { slug: "missing" })).status, 404);
@@ -95,7 +103,7 @@ test("rtc: GET only, and only for people who can view the site", async () => {
 
 test("rtc: without a TURN key, STUN only", async (t) => {
   const calls = mockFetch(t, () => new Response("{}"));
-  const { status, body } = await rtc({ DB: database() });
+  const { status, body } = await rtc(environment());
   assert.equal(status, 200);
   assert.deepEqual(body, { iceServers: STUN_ONLY, turn: false, expiresAt: null });
   assert.equal(calls.length, 0);
@@ -117,7 +125,7 @@ test("rtc: TURN credentials from Cloudflare, without port 53", async (t) => {
       ],
     }),
   );
-  const { status, body } = await rtc({ DB: database(), ...TURN });
+  const { status, body } = await rtc(environment(TURN));
   assert.equal(status, 200);
   assert.equal(body.turn, true);
   assert.ok(Date.parse(body.expiresAt) > Date.now());
@@ -144,10 +152,31 @@ test("rtc: a failing or odd TURN API falls back to STUN only", async (t) => {
   let next = 0;
   mockFetch(t, () => answers[next++]());
   for (let i = 0; i < answers.length; i++) {
-    const { status, body } = await rtc({ DB: database(), ...TURN });
+    const { status, body } = await rtc(environment(TURN));
     assert.equal(status, 200, `answer ${i}`);
     assert.deepEqual(body, { iceServers: STUN_ONLY, turn: false, expiresAt: null }, `answer ${i}`);
   }
+});
+
+test("rtc with the network rule: refused to a sealed nap, and to one whose nap.json cannot be read", async (t) => {
+  const previous = napConfig.network;
+  t.after(() => (napConfig.network = previous));
+  const manifests = { "sites/open/versions/rule/nap.json": '{ "sealed": true }' };
+  const SITES = {
+    async get(key) {
+      if (key.startsWith("sites/private/")) throw new Error("R2 is down");
+      return key in manifests ? { text: async () => manifests[key] } : null;
+    },
+  };
+  const env = { DB: database("rule"), SITES };
+  napConfig.network = {};
+  const sealed = await rtc(env);
+  assert.deepEqual([sealed.status, sealed.body.code], [403, "sealed"]);
+  assert.equal((await rtc(env, { slug: "private", email: OWNER })).status, 503);
+  // Without the rule, nothing is read, and storage is not needed.
+  napConfig.network = undefined;
+  assert.equal((await rtc(env)).status, 200);
+  assert.equal((await rtc(env, { slug: "private", email: OWNER })).status, 200);
 });
 
 test("usableServers drops port 53 and empty servers", () => {
@@ -171,7 +200,7 @@ test("nap.json is read once per version, and a broken file means the defaults", 
     async get(key) {
       reads++;
       const text = files[key];
-      return text === undefined ? null : { json: async () => JSON.parse(text) };
+      return text === undefined ? null : { text: async () => text };
     },
   };
   const env = { DB: database(), SITES };
@@ -208,6 +237,22 @@ test("nap.json is read once per version, and a broken file means the defaults", 
     crossOriginIsolated: false,
     comments: true,
   });
+  // A storage failure is an error, never the defaults, and is not remembered.
+  let down = true;
+  const flaky = {
+    async get(key) {
+      if (down) throw new Error("R2 is down");
+      return SITES.get(key);
+    },
+  };
+  const failed = await runNap({ DB: database(), SITES: flaky }, siteManifest("a", "v2")).then(
+    () => "read",
+    (error) => String(error),
+  );
+  assert.match(failed, /R2 is down/);
+  down = false;
+  files["sites/a/versions/v2/nap.json"] = '{ "spa": true }';
+  assert.equal((await runNap({ DB: database(), SITES: flaky }, siteManifest("a", "v2"))).spa, true);
   assert.deepEqual(await read("c"), {
     spa: false,
     fetch: [],

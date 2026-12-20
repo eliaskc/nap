@@ -1,4 +1,4 @@
-import { allowedHosts, isSealed, network, networkPolicy, sealedHeaders } from "~/lib/network";
+import { allowedHosts, isSealed, networkPolicy, networkRule, sealedHeaders } from "~/lib/network";
 import { canEditSite } from "~/lib/site-access";
 import { meResponse, peopleResponse } from "~/lib/welcome";
 import { NAP_NAME } from "~/nap.config";
@@ -290,7 +290,7 @@ export const handleArtifactPage = Effect.fn("handleArtifactPage")(function* (
     artifact: {
       sandbox: sealed ? SEALED_SANDBOX : FRAME_SANDBOX,
       sealed,
-      framePath: network ? `${FRAME_PREFIX}${token}/` : undefined,
+      framePath: networkRule() ? `${FRAME_PREFIX}${token}/` : undefined,
       base,
       commentsPath: manifest.comments ? `${base}/_nap/comments` : undefined,
       versionsPath: `${base}/_nap/versions`,
@@ -537,6 +537,7 @@ export const handleFrameRequest = Effect.fn("handleFrameRequest")(function* (req
     frame.slug,
     previewVersion ? yield* siteManifest(frame.slug, previewVersion) : live,
     sealed,
+    networkRule(),
   );
   // Opened outside the viewer, the file still gets an opaque origin.
   headers.set(
@@ -546,6 +547,7 @@ export const handleFrameRequest = Effect.fn("handleFrameRequest")(function* (req
       place,
       hosts,
       sealed,
+      networkRule(),
     ),
   );
   if (sealed)

@@ -49,9 +49,12 @@ export const handleRtcRequest = Effect.fn("handleRtcRequest")(function* (
     return yield* failNoStore(404, "Nap not found");
   }
   // A sealed nap's pages must not reach anyone directly (network.ts).
-  if (yield* sealedNap(slug)) {
+  const sealed = yield* sealedNap(slug);
+  if (sealed === true) {
     return yield* failNoStore(403, "A sealed nap cannot use WebRTC", { code: "sealed" });
   }
+  // Not knowing whether it is sealed gives no TURN servers either (voice falls back to STUN).
+  if (sealed === "unknown") return yield* failNoStore(503, "Try again in a moment");
   const { turn } = yield* Settings;
   const servers = turn
     ? yield* turnServers(turn).pipe(

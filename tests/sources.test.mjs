@@ -161,6 +161,12 @@ function setup() {
     async put(key, body) {
       objects.set(key, body);
     },
+    // Publishing reads nap.json back when the instance has the network rule.
+    async get(key) {
+      if (!objects.has(key)) return null;
+      const text = new Response(objects.get(key)).text();
+      return { text: () => text };
+    },
   };
   const SOURCES = artifacts();
   return { sqlite, objects, SOURCES, env: { DB: d1(sqlite), SITES, SOURCES } };

@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { napConfig, type NapConfig } from "../../nap.config.ts";
 import { isLocalHostname } from "~/lib/nap-urls";
-import { parseHosts, siteManifest, type SiteManifest } from "~/lib/site-manifest";
+import { EMPTY_MANIFEST, parseHosts, siteManifest, type SiteManifest } from "~/lib/site-manifest";
 import { Database } from "~/server/database";
 
 /**
@@ -14,9 +14,17 @@ type Network = NonNullable<NapConfig["network"]>;
 
 // Local suites choose the rule independently of the checkout's instance: "off", or the setting as
 // JSON.
-const test = import.meta.env?.DEV ? import.meta.env.VITE_NAP_TEST_NETWORK : undefined;
-export const network: NapConfig["network"] =
-  test === "off" ? undefined : test ? (JSON.parse(test) as Network) : napConfig.network;
+const testSetting = import.meta.env?.DEV ? import.meta.env.VITE_NAP_TEST_NETWORK : undefined;
+const testNetwork: Network | undefined | null =
+  testSetting === "off" ? undefined : testSetting ? (JSON.parse(testSetting) as Network) : null;
+
+/**
+ * The instance's network rule, or undefined when it is off. Read on every call, not once at
+ * load, so unit tests can choose it the way they choose other settings (napConfig.network).
+ */
+export function networkRule(): Network | undefined {
+  return testNetwork === null ? napConfig.network : testNetwork;
+}
 
 /**
  * Where a nap's files come from: below its frame token on Nap's origin (`prefix`, for naps in
@@ -30,7 +38,7 @@ export function allowedHosts(
   slug: string,
   manifest: SiteManifest,
   sealed: boolean,
-  config: Network | undefined = network,
+  config: Network | undefined,
 ) {
   if (!config) return [];
   const instance = parseHosts(config.allow);
@@ -52,8 +60,8 @@ export function networkPolicy(
   base: string,
   place: PolicyPlace,
   hosts: ReadonlyArray<string>,
-  sealed = false,
-  config: Network | undefined = network,
+  sealed: boolean,
+  config: Network | undefined,
 ) {
   if (!config) return base;
   const { url, prefix } = place;
@@ -116,6 +124,7 @@ export const isSealed = Effect.fnUntraced(function* (
   kind: string,
   manifest: SiteManifest,
 ) {
+  const network = networkRule();
   if (!network) return false;
   const listed = network.sealed?.includes(slug) ?? false;
   if (kind !== "artifact") {
@@ -130,16 +139,39 @@ export const isSealed = Effect.fnUntraced(function* (
   return manifest.sealed || listed;
 });
 
-/** isSealed for a nap by its name, from D1 and its live nap.json, never from what a page says. */
+/**
+ * isSealed for a nap's live `version`, reading its nap.json only when that can matter (the rule
+ * is on, the nap is in the frame). "unknown" when storage fails: each caller decides what is safe
+ * then, and none treats it as sealed or as unsealed by accident.
+ */
+export const liveSealed = Effect.fnUntraced(function* (
+  slug: string,
+  kind: string,
+  version: string,
+) {
+  if (!networkRule()) return false;
+  if (kind !== "artifact") return yield* isSealed(slug, kind, EMPTY_MANIFEST);
+  return yield* siteManifest(slug, version).pipe(
+    Effect.flatMap((manifest) => isSealed(slug, kind, manifest)),
+    Effect.catchTag("StorageError", (error) =>
+      Effect.logWarning("Could not read nap.json to tell whether the nap is sealed", error).pipe(
+        Effect.annotateLogs({ slug, version }),
+        Effect.as("unknown" as const),
+      ),
+    ),
+  );
+});
+
+/** liveSealed for a nap by its name, from D1 and its live nap.json, never from what a page says. */
 export const sealedNap = Effect.fnUntraced(function* (slug: string) {
-  if (!network) return false;
+  if (!networkRule()) return false;
   const db = yield* Database;
   const nap = yield* db.first<{ kind: string; currentVersion: string }>(
     "SELECT kind, current_version AS currentVersion FROM sites WHERE slug = ?",
     slug,
   );
-  if (!nap) return false;
-  return yield* isSealed(slug, nap.kind, yield* siteManifest(slug, nap.currentVersion));
+  if (!nap?.currentVersion) return false;
+  return yield* liveSealed(slug, nap.kind, nap.currentVersion);
 });
 
 /** Whether `host` is one of `patterns` ("api.example.com", "*.example.org"). */

@@ -2,8 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { isSameEmail } from "~/lib/site-access";
 import { listSites, signedIn } from "~/lib/nap-server";
-import { isSealed, network } from "~/lib/network";
-import { siteManifest } from "~/lib/site-manifest";
+import { liveSealed, networkRule } from "~/lib/network";
 import { json } from "~/server/http";
 import { route } from "~/server/route";
 
@@ -19,12 +18,13 @@ export const Route = createFileRoute("/api/sites")({
             const withSealed = yield* Effect.forEach(
               sites,
               (site) =>
-                network &&
+                networkRule() &&
                 site.kind === "artifact" &&
+                site.currentVersion &&
                 isSameEmail(site.createdByEmail, identity.email)
-                  ? siteManifest(site.slug, site.currentVersion).pipe(
-                      Effect.flatMap((manifest) => isSealed(site.slug, site.kind, manifest)),
-                      Effect.map((sealed) => ({ ...site, sealed })),
+                  ? // Only a label: a nap.json that cannot be read shows none.
+                    liveSealed(site.slug, site.kind, site.currentVersion).pipe(
+                      Effect.map((sealed) => ({ ...site, sealed: sealed === true })),
                     )
                   : Effect.succeed(site),
               { concurrency: 8 },

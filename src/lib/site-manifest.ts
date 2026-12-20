@@ -1,6 +1,6 @@
 import { Effect, Predicate } from "effect";
 import { objectKey } from "~/lib/nap-server";
-import { Storage } from "~/server/storage";
+import { Storage, tryStorage } from "~/server/storage";
 
 /** The file in a site's live version that sets what Nap does for it. */
 export const MANIFEST_PATH = "nap.json";
@@ -52,7 +52,8 @@ export type SiteManifest = {
   comments: boolean;
 };
 
-const EMPTY: SiteManifest = {
+/** What a version without nap.json gets. */
+export const EMPTY_MANIFEST: SiteManifest = {
   fetch: [],
   network: [],
   sealed: false,
@@ -66,7 +67,10 @@ const EMPTY: SiteManifest = {
 /** Manifests per site version. Versions are immutable, so an entry never goes stale. */
 const byVersion = new Map<string, SiteManifest>();
 
-/** Reads nap.json from a version. A missing or broken file means the defaults. */
+/**
+ * Reads nap.json from a version. A missing file or one that is not JSON means the defaults; a
+ * storage failure is a StorageError, never cached, so a hiccup cannot stick to a version.
+ */
 export const siteManifest = Effect.fnUntraced(function* (slug: string, version: string) {
   const key = `${slug}/${version}`;
   const cached = byVersion.get(key);
@@ -75,15 +79,23 @@ export const siteManifest = Effect.fnUntraced(function* (slug: string, version: 
   const storage = yield* Storage;
   const object = yield* storage.get(objectKey(slug, version, MANIFEST_PATH));
   const manifest = object
-    ? parseManifest(yield* Effect.promise(() => object.json().catch(() => null)))
-    : EMPTY;
+    ? parseManifest(parseJson(yield* tryStorage(() => object.text())))
+    : EMPTY_MANIFEST;
   if (byVersion.size > 500) byVersion.clear();
   byVersion.set(key, manifest);
   return manifest;
 });
 
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 export function parseManifest(value: unknown): SiteManifest {
-  if (!value || typeof value !== "object") return EMPTY;
+  if (!value || typeof value !== "object") return EMPTY_MANIFEST;
   const raw = value as {
     fetch?: unknown;
     network?: unknown;

@@ -1,4 +1,4 @@
-import { isSealed, network } from "~/lib/network";
+import { isSealed, networkRule } from "~/lib/network";
 import { siteManifest } from "~/lib/site-manifest";
 import { asleep, lastActive } from "~/lib/sleep";
 import publishScript from "~/content/publish.mjs?raw";
@@ -351,9 +351,18 @@ export const handleAgentApi = Effect.fn("handleAgentApi")(function* (request: Re
 
   if (rest === "" && method === "GET") {
     // With the network rule: whether it is sealed, and the hosts its nap.json lists.
-    const manifest = yield* siteManifest(nap.slug, nap.currentVersion);
-    const rule = network
-      ? { sealed: yield* isSealed(nap.slug, nap.kind, manifest), network: manifest.network }
+    // Left out when nap.json cannot be read now: the rest still answers.
+    const rule = networkRule()
+      ? yield* siteManifest(nap.slug, nap.currentVersion).pipe(
+          Effect.flatMap((manifest) =>
+            isSealed(nap.slug, nap.kind, manifest).pipe(
+              Effect.map((sealed) => ({ sealed, network: manifest.network })),
+            ),
+          ),
+          Effect.catchTag("StorageError", (error) =>
+            Effect.logWarning("Could not read nap.json", error).pipe(Effect.as({})),
+          ),
+        )
       : {};
     return json({ nap: { ...describe(nap), ...rule } }, { headers: noStore });
   }

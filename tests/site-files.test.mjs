@@ -127,7 +127,10 @@ function client(env, { email = OWNER, token = false } = {}) {
   };
 }
 
-test("upload, read, and delete a file: its type, name, and who uploaded it", async () => {
+test("upload, read, and delete a file: its type, name, and who uploaded it", async (t) => {
+  const previous = napConfig.network;
+  t.after(() => (napConfig.network = previous));
+  napConfig.network = undefined;
   const { env, SITES } = setup();
   const call = client(env);
   const photo = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
@@ -150,6 +153,13 @@ test("upload, read, and delete a file: its type, name, and who uploaded it", asy
   assert.equal(read.headers.get("content-type"), "image/jpeg");
   assert.equal(read.headers.get("cache-control"), "private, no-cache");
   assert.equal(read.headers.get("content-security-policy"), "sandbox");
+  // With the network rule, a file loads nothing either: a nap could run it as a worker.
+  napConfig.network = {};
+  assert.equal(
+    (await call("GET", `/${file.id}`)).headers.get("content-security-policy"),
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+  );
+  napConfig.network = undefined;
   assert.match(read.headers.get("content-disposition"), /filename\*=UTF-8''kv%C3%A4ll\.jpg/);
   assert.deepEqual(new Uint8Array(await read.arrayBuffer()), photo);
   const head = await call("HEAD", `/${file.id}`);

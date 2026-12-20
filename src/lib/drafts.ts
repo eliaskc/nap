@@ -1,5 +1,5 @@
 import { MANIFEST_PATH, parseManifest, sealedConflict, siteManifest } from "~/lib/site-manifest";
-import { allowedHosts, network, networkPolicy } from "~/lib/network";
+import { allowedHosts, networkPolicy, networkRule } from "~/lib/network";
 import { publishActivity } from "~/lib/sleep";
 import { Effect, Predicate } from "effect";
 import { DEFAULT_ACCESS } from "~/lib/deployment-text";
@@ -173,7 +173,7 @@ export const handleCreateDraft = Effect.fn("handleCreateDraft")(function* (
     kind = shape.kind;
   }
   // Claiming checks again, against what the draft then updates.
-  const manifestFile = network && files.find((file) => file.path === MANIFEST_PATH);
+  const manifestFile = networkRule() && files.find((file) => file.path === MANIFEST_PATH);
   if (manifestFile) {
     const value = yield* Effect.promise(() =>
       manifestFile.body
@@ -424,7 +424,9 @@ export const serveDraftFile = Effect.fn("serveDraftFile")(function* (
     networkPolicy(
       "sandbox allow-scripts allow-forms allow-popups allow-modals",
       { url, prefix: `/api/drafts/${id}/preview`, scripts: DRAFT_SCRIPTS },
-      allowedHosts(draft.slug, manifest, manifest.sealed),
+      allowedHosts(draft.slug, manifest, manifest.sealed, networkRule()),
+      false,
+      networkRule(),
     ),
   );
   return new Response(object.body, { headers });
@@ -547,7 +549,18 @@ export const claimDraft = Effect.fn("claimDraft")(function* (
     if (copied.keys.length !== draft.fileCount) {
       return yield* fail(410, "Draft files are missing. Upload again.");
     }
-    const conflict = network && sealedConflict(yield* siteManifest(target, version), kind);
+    // A conflict is refused for the author's sake; serving enforces sealing either way
+    // (network.ts), so a nap.json that cannot be read now does not stop the claim.
+    const manifest = networkRule()
+      ? yield* siteManifest(target, version).pipe(
+          Effect.catchTag("StorageError", (error) =>
+            Effect.logWarning("Could not read nap.json to check sealing", error).pipe(
+              Effect.as(null),
+            ),
+          ),
+        )
+      : null;
+    const conflict = manifest && sealedConflict(manifest, kind);
     if (conflict) return yield* fail(400, conflict, { code: "sealed_conflict" });
 
     const versionRow = insertVersion({

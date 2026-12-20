@@ -46,7 +46,8 @@ function environment() {
       VALUES ('plain', 'Plain', '${OWNER}', '${OWNER}', 'v1', 1, 'private', 'artifact'),
              ('sealed', 'Sealed', '${OWNER}', '${OWNER}', 'v1', 2, 'private', 'artifact'),
              ('listed', 'Listed', '${OWNER}', '${OWNER}', 'v1', 3, 'private', 'artifact'),
-             ('hosted', 'Hosted', '${OWNER}', '${OWNER}', 'v1', 4, 'private', 'site');`);
+             ('hosted', 'Hosted', '${OWNER}', '${OWNER}', 'v1', 4, 'private', 'site'),
+             ('flaky', 'Flaky', '${OWNER}', '${OWNER}', 'v1', 5, 'private', 'artifact');`);
   const DB = {
     prepare(sql) {
       let args = [];
@@ -84,6 +85,7 @@ function environment() {
   };
   const SITES = {
     async get(key) {
+      if (key.startsWith("sites/flaky/")) throw new Error("R2 is down");
       const value = manifests[key];
       return value ? { json: async () => value, text: async () => JSON.stringify(value) } : null;
     },
@@ -152,6 +154,14 @@ test("locked only for want of sealing says so, for the author", async () => {
   });
   const sealed = await extension(env, "sealed", "probe/revenue");
   assert.equal(sealed.status, 200);
+});
+
+test("when nap.json cannot be read, the groups are withheld, and the author is not told to seal", async () => {
+  const env = environment();
+  assert.deepEqual(await (await extension(env, "flaky")).json(), { sealed: false, groups: [] });
+  const locked = await extension(env, "flaky", "probe/revenue");
+  assert.equal(locked.status, 403);
+  assert.equal((await locked.json()).code, undefined);
 });
 
 test("a sealed nap gets no TURN servers and no nap.fetch, whatever its nap.json lists", async () => {

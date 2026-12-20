@@ -76,7 +76,7 @@ function database({ before } = {}) {
   const SITES = {
     async get(key) {
       const manifest = manifests[key];
-      return manifest ? { json: async () => manifest } : null;
+      return manifest ? { text: async () => JSON.stringify(manifest) } : null;
     },
   };
   return { sqlite, env: { DB, SITES } };

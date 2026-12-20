@@ -6,8 +6,7 @@ import type {
   NapGroups,
 } from "../../nap.extension.ts";
 import type { Identity } from "~/lib/nap-server";
-import { isSealed, network } from "~/lib/network";
-import { siteManifest } from "~/lib/site-manifest";
+import { liveSealed, networkRule } from "~/lib/network";
 import { canViewSite } from "~/lib/site-data";
 import { Database } from "~/server/database";
 import { failNoStore, isCrossSite } from "~/server/http";
@@ -67,8 +66,11 @@ export const handleExtensionRequest = Effect.fn("handleExtensionRequest")(functi
   }
   if (!(yield* canViewSite(slug, identity.email))) return yield* failNoStore(403, "Forbidden");
   // Decided here from the live version and the instance, never from the request.
-  const sealed = yield* isSealed(slug, kind, yield* siteManifest(slug, site.currentVersion));
-  const withheld = Boolean(network) && !sealed;
+  // Only a sealed nap hears the groups. Unknown (storage failed): none, but not told it is
+  // unsealed either.
+  const sealedness = yield* liveSealed(slug, kind, site.currentVersion);
+  const sealed = sealedness === true;
+  const withheld = Boolean(networkRule()) && !sealed;
 
   const { extensionSecrets } = yield* Settings;
   const secrets: Record<string, string | undefined> = {};
@@ -117,7 +119,12 @@ export const handleExtensionRequest = Effect.fn("handleExtensionRequest")(functi
   const headers = new Headers(response.headers);
   if (!headers.has("cache-control")) headers.set("cache-control", "no-store");
   headers.set("x-content-type-options", "nosniff");
-  if (withheld && response.status === 403 && /json/i.test(headers.get("content-type") ?? "")) {
+  if (
+    withheld &&
+    sealedness === false &&
+    response.status === 403 &&
+    /json/i.test(headers.get("content-type") ?? "")
+  ) {
     // Locked only because the nap is not sealed: say so, for the author (client/extensions.ts).
     const body = yield* Effect.promise(() =>
       response.json<Record<string, unknown> | null>().catch(() => null),

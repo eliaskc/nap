@@ -21,6 +21,9 @@ registerHooks({
     return next(specifier, context);
   },
 });
+const { napConfig } = await import("../nap.config.ts");
+// These naps are not sealed, whatever the instance lists: sealed.test.mjs covers sealing.
+napConfig.network = undefined;
 const { handleSiteFetch, readForwardedHeaders, setCookieHeader } =
   await import("../src/lib/site-fetch.ts");
 const { respond } = await import("../src/server/runtime.ts");

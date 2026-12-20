@@ -1,4 +1,4 @@
-import { network } from "~/lib/network";
+import { networkRule } from "~/lib/network";
 import { Effect } from "effect";
 import { ensureProfile, getIdentity, type Identity } from "~/lib/nap-server";
 import { ACTIVITY_INTERVAL_HOURS, sleepDays } from "~/lib/sleep";
@@ -105,7 +105,7 @@ function fileHeaders(file: NapFile, object: R2Object) {
     "x-content-type-options": "nosniff",
     // With the network rule, a file loads nothing either: an own-host nap could run one as a
     // worker, which takes the policy of its own response.
-    "content-security-policy": network
+    "content-security-policy": networkRule()
       ? "sandbox; default-src 'none'; style-src 'unsafe-inline'"
       : "sandbox",
   });
