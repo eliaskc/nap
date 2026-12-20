@@ -501,6 +501,25 @@ export function Compare({
   )
 }
 
+/* ─── QuoteCards ──────────────────────────────────────────────────────────── */
+
+/**
+ * Voices side by side, as cards: the words, and who said them at the foot. Two per row from a
+ * tablet up. For one quote inside running text, a `<blockquote>` in `Prose` is enough.
+ */
+export function QuoteCards({ quotes, wide, className }: { quotes: Array<{ text: ReactNode; by?: ReactNode }>; wide?: boolean; className?: string }) {
+  return (
+    <div data-wide={wide || undefined} className={cn('grid gap-3 sm:grid-cols-2', className)}>
+      {quotes.map((q, i) => (
+        <figure key={i} className="surface-raised flex flex-col p-4">
+          <blockquote className="text-[18px] leading-[1.3] tracking-[-0.012em] text-pretty text-value">“{q.text}”</blockquote>
+          {q.by && <figcaption className="mt-auto pt-3 text-[13px] leading-[1.35] text-quiet">{q.by}</figcaption>}
+        </figure>
+      ))}
+    </div>
+  )
+}
+
 /* ─── Steps ───────────────────────────────────────────────────────────────── */
 
 export type Step = { title: ReactNode; body?: ReactNode; meta?: ReactNode; tone?: Tone; detail?: ReactNode }

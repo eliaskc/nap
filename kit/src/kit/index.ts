@@ -6,7 +6,7 @@
  * Read KIT.md for the overview and each file for the full props.
  */
 export { KitRoot } from './root'
-export { Page, Section, Title, Lede, Eyebrow, Prose, Wide } from './page'
+export { Page, Section, Title, Lede, Facts, Eyebrow, Prose, Wide } from './page'
 export {
   Num,
   Stat,
@@ -20,6 +20,7 @@ export {
   DisclosureGroup,
   Reveal,
   Compare,
+  QuoteCards,
   Steps,
   KeyValue,
   Legend,

@@ -5,11 +5,17 @@ import { cn } from './lib'
 
 /* ─── Figure ──────────────────────────────────────────────────────────────── */
 
-/** An image (or any visual) with a caption. `frame` puts it on a sheer box. */
+/**
+ * An image (or any visual) with a caption. `frame` puts it on a raised surface. With `title` it
+ * is one object: title, an optional note at the right (`meta`), the visual and the caption all
+ * inside the frame. Use that for charts and drawings; a bare screenshot needs no title.
+ */
 export function Figure({
   src,
   alt = '',
   children,
+  title,
+  meta,
   caption,
   credit,
   frame,
@@ -20,12 +26,32 @@ export function Figure({
   alt?: string
   /** Any visual instead of `src`. */
   children?: ReactNode
+  /** What the figure shows, inside the frame above the visual. Implies `frame`. */
+  title?: ReactNode
+  /** A quiet note at the right of the title: the unit, the period, the source. */
+  meta?: ReactNode
   caption?: ReactNode
   credit?: ReactNode
   frame?: boolean
   wide?: boolean
   className?: string
 }) {
+  if (title)
+    return (
+      <figure data-wide={wide || undefined} className={cn('surface-raised min-w-0 overflow-hidden p-4', className)}>
+        <div className="mb-4 flex items-baseline justify-between gap-4">
+          <div className="text-[15px] leading-[1.25] font-medium tracking-[-0.006em] text-balance text-value">{title}</div>
+          {meta && <div className="tnum shrink-0 text-[13px] leading-[1.35] text-quiet">{meta}</div>}
+        </div>
+        {src ? <img src={src} alt={alt} decoding="async" className="block h-auto w-full rounded-[12px]" /> : children}
+        {(caption || credit) && (
+          <figcaption className="mt-4 flex flex-wrap justify-between gap-x-4 gap-y-1 text-[13px] leading-[1.4] text-quiet">
+            <span className="text-pretty">{caption}</span>
+            {credit && <span className="text-faint">{credit}</span>}
+          </figcaption>
+        )}
+      </figure>
+    )
   return (
     <figure data-wide={wide || undefined} className={cn('min-w-0', className)}>
       <div className={cn('overflow-hidden', frame ? 'surface-raised p-3 md:p-5' : 'rounded-[14px]')}>
