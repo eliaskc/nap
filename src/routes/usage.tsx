@@ -45,6 +45,8 @@ const COLOURS = [
   "oklch(0.66 0.19 20)",
 ];
 const OTHER = "oklch(0.78 0 0)";
+/** The chart's value axis, in pixels. */
+const Y_AXIS = 52;
 
 type State =
   | { kind: "loading" }
@@ -82,7 +84,7 @@ function UsagePage() {
 
   return (
     <main className="min-h-dvh bg-background p-5 text-foreground">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
         <a
           href="/"
           className="inline-flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground"
@@ -113,15 +115,14 @@ function UsagePage() {
         {report && report.extensions.length === 0 && (
           <p className="text-sm text-muted-foreground">This {NAP_NAME} has no data APIs.</p>
         )}
-        {report?.extensions.map((extension) => (
-          <ExtensionUsage key={extension.name} extension={extension} report={report} />
-        ))}
+        {report && report.extensions.length > 0 && <Usage report={report} />}
       </div>
     </main>
   );
 }
 
-function ExtensionUsage({ extension, report }: { extension: Extension; report: UsageReport }) {
+/** What one extension did in the range. */
+function summarize(extension: Extension, report: UsageReport) {
   const byCost = Boolean(extension.cost);
   const measure = (counts: UsageCounts) => (byCost ? counts.cost : counts.calls);
   const totals = report.totals
@@ -135,55 +136,192 @@ function ExtensionUsage({ extension, report }: { extension: Extension; report: U
     }),
     { requests: 0, calls: 0, cost: 0 },
   );
-  const busiest = report.busiest.find((hour) => hour.extension === extension.name);
-  const coloured = totals.filter((total) => measure(total) > 0).slice(0, COLOURS.length);
+  return {
+    extension,
+    byCost,
+    measure,
+    totals,
+    sum,
+    used: totals.length > 0,
+    busiest: report.busiest.find((hour) => hour.extension === extension.name),
+    coloured: totals.filter((total) => measure(total) > 0).slice(0, COLOURS.length),
+  };
+}
+type Summary = ReturnType<typeof summarize>;
 
-  const used = totals.length > 0;
-  // Open when it was used. Choosing wins from then on.
-  const [toggled, setToggled] = React.useState<boolean | null>(null);
-  const open = used && (toggled ?? true);
+/** The start of every hour or day in the range, as the series names them. */
+function bucketStarts(report: UsageReport) {
+  const step = report.bucket === "day" ? 24 * 3_600_000 : 3_600_000;
+  const first = new Date(report.since).getTime();
+  const start = report.bucket === "day" ? Math.floor(first / step) * step : first;
+  const starts: Array<string> = [];
+  for (let time = start; time <= Date.now(); time += step) {
+    starts.push(new Date(time).toISOString().replace(".000Z", "Z"));
+  }
+  return starts;
+}
 
+/** A strip with one card per extension, and the chosen one in detail below. */
+function Usage({ report }: { report: UsageReport }) {
+  const summaries = report.extensions.map((extension) => summarize(extension, report));
+  const [chosen, setChosen] = React.useState<string | null>(null);
+  // The chosen extension, else the first that was used in the range.
+  const shown =
+    summaries.find((summary) => summary.extension.name === chosen) ??
+    summaries.find((summary) => summary.used) ??
+    summaries[0];
+  return (
+    <>
+      <div className="flex flex-wrap gap-3">
+        {summaries.map((summary) => (
+          <SummaryCard
+            key={summary.extension.name}
+            summary={summary}
+            report={report}
+            selected={summary === shown}
+            onSelect={() => setChosen(summary.extension.name)}
+          />
+        ))}
+      </div>
+      <Detail key={shown.extension.name} summary={shown} report={report} />
+    </>
+  );
+}
+
+function SummaryCard({
+  summary,
+  report,
+  selected,
+  onSelect,
+}: {
+  summary: Summary;
+  report: UsageReport;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const { extension, byCost, sum, used, busiest } = summary;
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={cn(
+        "flex min-w-52 flex-1 basis-0 flex-col gap-2.5 rounded-xl bg-card px-4 py-3.5 text-left ring-1 ring-foreground/10 transition-shadow",
+        selected ? "ring-2 ring-foreground" : "hover:ring-foreground/25",
+        !used && !selected && "opacity-60",
+      )}
+    >
+      <span className="flex items-center justify-between gap-2">
+        <span className="font-mono text-[13px] font-semibold">nap.{extension.name}</span>
+        {used ? (
+          <Pill tone="green">{Math.round(sharedShare(sum) * 100)}% cached</Pill>
+        ) : (
+          <Pill>Idle</Pill>
+        )}
+      </span>
+      <span className="flex items-baseline gap-2">
+        <span className="text-[22px] leading-7 font-semibold tracking-tight tabular-nums">
+          {!used ? "–" : byCost ? formatShort(sum.cost, extension) : formatNumber(sum.calls)}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {!used ? "no calls" : byCost ? extension.cost : "calls"}
+        </span>
+      </span>
+      <Sparkline summary={summary} report={report} selected={selected} />
+      <span className="flex justify-between gap-2 text-[11.5px] text-muted-foreground tabular-nums">
+        <span>{used ? `${formatNumber(sum.calls)} calls` : "Not used in range"}</span>
+        {busiest && <span>Peak {formatHour(busiest.hour)}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** The extension's calls (or cost) over the range, in at most 28 bars, the highest marked. */
+function Sparkline({
+  summary,
+  report,
+  selected,
+}: {
+  summary: Summary;
+  report: UsageReport;
+  selected: boolean;
+}) {
+  const BARS = 28;
+  const starts = bucketStarts(report);
+  const index = new Map(starts.map((at, position) => [at, position]));
+  const per = Math.max(1, Math.ceil(starts.length / BARS));
+  const bars = Array.from({ length: Math.ceil(starts.length / per) }, () => 0);
+  for (const point of report.series) {
+    const position = index.get(point.at);
+    if (point.extension !== summary.extension.name || position === undefined) continue;
+    bars[Math.floor(position / per)] += summary.measure(point);
+  }
+  const max = Math.max(...bars, 0);
+  return (
+    <span className="flex h-7 items-end gap-0.5">
+      {bars.map((value, position) => (
+        <span
+          key={position}
+          className={cn(
+            "flex-1 rounded-[1.5px]",
+            max === 0
+              ? "bg-border"
+              : value === max
+                ? selected
+                  ? "bg-[oklch(0.6_0.17_252)]"
+                  : "bg-muted-foreground"
+                : selected
+                  ? "bg-[oklch(0.6_0.17_252/0.38)]"
+                  : "bg-foreground/15",
+          )}
+          style={{ height: max ? Math.max(2, Math.round((value / max) * 26)) : 2 }}
+        />
+      ))}
+    </span>
+  );
+}
+
+function Pill({ tone, children }: { tone?: "green" | "amber"; children: React.ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] leading-[1.4] font-medium whitespace-nowrap tabular-nums",
+        tone === "green"
+          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400"
+          : tone === "amber"
+            ? "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
+            : "bg-muted text-muted-foreground",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+function Detail({ summary, report }: { summary: Summary; report: UsageReport }) {
+  const { extension, byCost, sum, used, busiest, totals, coloured } = summary;
   return (
     <Card className="gap-0 py-0">
-      <button
-        type="button"
-        disabled={!used}
-        aria-expanded={open}
-        onClick={() => setToggled(!open)}
-        className="flex items-center gap-2 px-4 py-3 text-left enabled:hover:bg-muted/40"
-      >
-        <ChevronRightIcon
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-90",
-            !used && "opacity-0",
-          )}
-        />
-        <span className="font-mono font-medium">nap.{extension.name}</span>
-        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-          {!used
-            ? "Not used in this range"
-            : `${formatNumber(sum.calls)} ${sum.calls === 1 ? "call" : "calls"}` +
-              (byCost
-                ? ` · ${formatShort(sum.cost, extension)}${extension.format === "bytes" ? "" : ` ${extension.cost}`}`
-                : "")}
-        </span>
-      </button>
-      {open && (
-        <div className="flex flex-col gap-6 border-t px-4 py-4">
-          <dl className="flex flex-wrap gap-x-10 gap-y-3">
-            <Stat label="Calls" value={formatNumber(sum.calls)} />
-            <Stat label="Requests" value={formatNumber(sum.requests)} />
+      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-b px-5 py-4 lg:flex-nowrap">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="font-mono text-[15px] font-semibold">nap.{extension.name}</span>
+          <span className="truncate text-xs text-muted-foreground">· {extension.summary}</span>
+        </div>
+        {used && (
+          <dl className="flex shrink-0 flex-wrap gap-x-7 gap-y-2">
+            <Stat label="Upstream calls" value={formatNumber(sum.calls)} />
+            <Stat label="Page requests" value={formatNumber(sum.requests)} />
             <Stat
-              label="From shared results"
+              label="Shared cache"
               value={sum.requests ? `${Math.round(sharedShare(sum) * 100)}%` : "–"}
+              accent
             />
             {byCost && (
               <Stat label={capitalize(extension.cost!)} value={formatShort(sum.cost, extension)} />
             )}
             {busiest && (
               <Stat
-                label={`Busiest hour, ${formatHour(busiest.hour)}`}
+                label={`Busiest · ${formatHour(busiest.hour)}`}
                 value={
                   byCost
                     ? formatShort(busiest.cost, extension)
@@ -192,19 +330,38 @@ function ExtensionUsage({ extension, report }: { extension: Extension; report: U
               />
             )}
           </dl>
-          <UsageChart extension={extension} report={report} coloured={coloured} />
-          <NapTable extension={extension} report={report} totals={totals} coloured={coloured} />
-        </div>
+        )}
+      </div>
+      {used ? (
+        <>
+          <div className="px-5 pt-5 pb-4">
+            <UsageChart extension={extension} report={report} coloured={coloured} />
+          </div>
+          <div className="border-t px-5 pt-1 pb-4">
+            <NapTable extension={extension} report={report} totals={totals} coloured={coloured} />
+          </div>
+        </>
+      ) : (
+        <p className="px-5 py-10 text-center text-sm text-muted-foreground">
+          No nap used nap.{extension.name} in this range.
+        </p>
       )}
     </Card>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
-    <div className="flex flex-col-reverse gap-0.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-xl font-semibold tracking-tight tabular-nums">{value}</dd>
+    <div className="flex flex-col-reverse gap-px">
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd
+        className={cn(
+          "text-base font-semibold tabular-nums",
+          accent && "text-emerald-700 dark:text-emerald-400",
+        )}
+      >
+        {value}
+      </dd>
     </div>
   );
 }
@@ -229,13 +386,7 @@ function UsageChart({
     ["other", { label: "Other naps", color: OTHER }],
   ]);
   const data = (() => {
-    const step = report.bucket === "day" ? 24 * 3_600_000 : 3_600_000;
-    const first = new Date(report.since).getTime();
-    const start = report.bucket === "day" ? Math.floor(first / step) * step : first;
-    const rows: Array<Record<string, number | string>> = [];
-    for (let time = start; time <= Date.now(); time += step) {
-      rows.push({ at: new Date(time).toISOString().replace(".000Z", "Z") });
-    }
+    const rows: Array<Record<string, number | string>> = bucketStarts(report).map((at) => ({ at }));
     const index = new Map(rows.map((row, position) => [row.at as string, position]));
     for (const point of report.series) {
       if (point.extension !== extension.name) continue;
@@ -246,64 +397,96 @@ function UsageChart({
     }
     return rows;
   })();
+  // The highest bar, named above the plot.
+  const heights = data.map((row) =>
+    Object.entries(row).reduce(
+      (sum, [key, value]) => (key === "at" ? sum : sum + Number(value)),
+      0,
+    ),
+  );
+  const peak = heights.reduce(
+    (best, value, position) => (value > heights[best] ? position : best),
+    0,
+  );
   const format = (value: number) => (byCost ? formatCost(value, extension) : formatNumber(value));
   const formatAt = (at: string) => (report.bucket === "day" ? formatDay(at) : formatHour(at));
   const hasOther = data.some((row) => row.other);
 
   return (
-    <ChartContainer config={config} className="aspect-auto h-64 w-full">
-      <BarChart data={data} margin={{ left: 0, right: 0, top: 4 }} barCategoryGap={1}>
-        <CartesianGrid vertical={false} />
-        <XAxis
-          dataKey="at"
-          tickLine={false}
-          axisLine={false}
-          minTickGap={48}
-          tickFormatter={(at: string) =>
-            report.bucket === "day" || report.days > 1 ? formatDay(at) : formatClock(at)
-          }
-        />
-        <YAxis
-          tickLine={false}
-          axisLine={false}
-          width={52}
-          tickFormatter={(value: number) => (byCost ? formatShort(value, extension) : `${value}`)}
-        />
-        <ChartTooltip
-          cursor={{ fill: "var(--muted)", opacity: 0.6 }}
-          content={
-            <ChartTooltipContent
-              labelFormatter={(_, payload) => formatAt(String(payload?.[0]?.payload?.at ?? ""))}
-              formatter={(value, name, item) => (
-                <div className="flex w-full min-w-44 items-center gap-2">
-                  <span
-                    className="size-2.5 shrink-0 rounded-[2px]"
-                    style={{ background: item.color }}
-                  />
-                  <span className="text-muted-foreground">{config[String(name)]?.label}</span>
-                  <span className="ml-auto font-mono font-medium tabular-nums">
-                    {format(Number(value))}
-                  </span>
-                </div>
-              )}
-            />
-          }
-        />
-        <ChartLegend content={<ChartLegendContent />} />
-        {coloured.map((_, index) => (
-          <Bar
-            key={index}
-            dataKey={`n${index}`}
-            stackId="naps"
-            fill={`var(--color-n${index})`}
-            isAnimationActive={false}
+    <div className="relative pt-5">
+      {heights[peak] > 0 && (
+        <div
+          className="pointer-events-none absolute top-0 z-10 rounded-md border bg-card px-2 py-0.5 text-[11px] whitespace-nowrap text-muted-foreground shadow-xs"
+          style={{
+            left: `calc(${Y_AXIS}px + (100% - ${Y_AXIS}px) * ${Math.min(0.72, peak / data.length)})`,
+          }}
+        >
+          Peak{" "}
+          <span className="font-semibold text-foreground tabular-nums">
+            {byCost ? formatShort(heights[peak], extension) : formatNumber(heights[peak])}
+          </span>{" "}
+          · {formatAt(String(data[peak].at))}
+        </div>
+      )}
+      <ChartContainer config={config} className="aspect-auto h-64 w-full">
+        <BarChart data={data} margin={{ left: 0, right: 0, top: 4 }} barCategoryGap={1}>
+          <CartesianGrid vertical={false} />
+          <XAxis
+            dataKey="at"
+            tickLine={false}
+            axisLine={false}
+            minTickGap={48}
+            tickFormatter={(at: string) =>
+              report.bucket === "day" || report.days > 1 ? formatDay(at) : formatClock(at)
+            }
           />
-        ))}
-        {hasOther && (
-          <Bar dataKey="other" stackId="naps" fill="var(--color-other)" isAnimationActive={false} />
-        )}
-      </BarChart>
-    </ChartContainer>
+          <YAxis
+            tickLine={false}
+            axisLine={false}
+            width={Y_AXIS}
+            tickFormatter={(value: number) => (byCost ? formatShort(value, extension) : `${value}`)}
+          />
+          <ChartTooltip
+            cursor={{ fill: "var(--muted)", opacity: 0.6 }}
+            content={
+              <ChartTooltipContent
+                labelFormatter={(_, payload) => formatAt(String(payload?.[0]?.payload?.at ?? ""))}
+                formatter={(value, name, item) => (
+                  <div className="flex w-full min-w-44 items-center gap-2">
+                    <span
+                      className="size-2.5 shrink-0 rounded-[2px]"
+                      style={{ background: item.color }}
+                    />
+                    <span className="text-muted-foreground">{config[String(name)]?.label}</span>
+                    <span className="ml-auto font-mono font-medium tabular-nums">
+                      {format(Number(value))}
+                    </span>
+                  </div>
+                )}
+              />
+            }
+          />
+          <ChartLegend content={<ChartLegendContent />} />
+          {coloured.map((_, index) => (
+            <Bar
+              key={index}
+              dataKey={`n${index}`}
+              stackId="naps"
+              fill={`var(--color-n${index})`}
+              isAnimationActive={false}
+            />
+          ))}
+          {hasOther && (
+            <Bar
+              dataKey="other"
+              stackId="naps"
+              fill="var(--color-other)"
+              isAnimationActive={false}
+            />
+          )}
+        </BarChart>
+      </ChartContainer>
+    </div>
   );
 }
 
@@ -324,12 +507,15 @@ function NapTable({
     const index = coloured.findIndex((total) => total.nap === nap);
     return index < 0 ? OTHER : COLOURS[index];
   };
-  const columns = byCost ? 5 : 4;
+  const columns = byCost ? 6 : 5;
+  const measure = (total: Total) => (byCost ? total.cost : total.calls);
+  const whole = totals.reduce((sum, total) => sum + measure(total), 0) || 1;
   return (
     <table className="w-full text-sm">
       <thead className="text-xs text-muted-foreground">
         <tr className="border-b text-left">
           <th className="py-2 pr-3 font-normal">Nap</th>
+          <th className="w-40 px-3 py-2 font-normal">Share</th>
           <th className="px-3 py-2 text-right font-normal">Requests</th>
           <th className="px-3 py-2 text-right font-normal">Calls</th>
           {byCost && (
@@ -348,7 +534,7 @@ function NapTable({
           return (
             <React.Fragment key={total.nap}>
               <tr
-                className="cursor-pointer border-b hover:bg-muted/40"
+                className={cn("cursor-pointer hover:bg-muted/40", !expanded && "border-b")}
                 onClick={() => setOpen(expanded ? null : total.nap)}
               >
                 <td className="py-2 pr-3">
@@ -364,6 +550,22 @@ function NapTable({
                       style={{ background: colour(total.nap) }}
                     />
                     <NapName nap={total.nap} report={report} />
+                  </span>
+                </td>
+                <td className="px-3 py-2">
+                  <span className="flex items-center gap-2">
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                      <span
+                        className="block h-full rounded-full"
+                        style={{
+                          width: `${Math.max(3, (measure(total) / whole) * 100)}%`,
+                          background: colour(total.nap),
+                        }}
+                      />
+                    </span>
+                    <span className="w-8 text-right text-[11.5px] text-muted-foreground tabular-nums">
+                      {Math.round((measure(total) / whole) * 100)}%
+                    </span>
                   </span>
                 </td>
                 <td className="px-3 py-2 text-right text-muted-foreground tabular-nums">
@@ -387,7 +589,7 @@ function NapTable({
               </tr>
               {expanded && (
                 <tr className="border-b">
-                  <td colSpan={columns} className="py-2 pr-3 pl-10">
+                  <td colSpan={columns} className="pt-0.5 pr-3 pb-3.5 pl-9">
                     <Breakdown extension={extension} report={report} nap={total.nap} />
                   </td>
                 </tr>
@@ -425,16 +627,30 @@ function Breakdown({
           .filter((row) => row.count > 0)
           .sort((a, b) => b.count - a.count);
         return (
-          <li key={label} className="flex flex-wrap items-baseline justify-between gap-x-4">
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate font-mono">{label || "–"}</span>
-              <span className="text-muted-foreground">
-                {outcomes.map((row) => `${formatNumber(row.count)} ${row.outcome}`).join(" · ")}
+          <li
+            key={label}
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border px-2.5 py-1.5"
+          >
+            <span className="truncate font-mono text-[11.5px]">{label || "–"}</span>
+            <span className="flex flex-wrap items-center gap-1.5">
+              {outcomes.map((row) => (
+                <Pill
+                  key={row.outcome}
+                  tone={
+                    row.outcome === "cached"
+                      ? "green"
+                      : row.outcome.startsWith("stale")
+                        ? "amber"
+                        : undefined
+                  }
+                >
+                  {formatNumber(row.count)} {row.outcome}
+                </Pill>
+              ))}
+              <span className="ml-2 font-medium tabular-nums">
+                {formatNumber(calls)} calls
+                {byCost && ` · ${formatCost(cost, extension)}`}
               </span>
-            </span>
-            <span className="text-muted-foreground tabular-nums">
-              {formatNumber(calls)} calls
-              {byCost && ` · ${formatCost(cost, extension)}`}
             </span>
           </li>
         );
