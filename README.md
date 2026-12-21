@@ -549,6 +549,13 @@ viewer's groups (and `sealed` in the context); others hear none, so the extensio
 answers "locked", which Nap marks `code: "unsealed"` for the author. Tests next to an extension
 (`instance/extensions/*/*.test.mjs`) run with `pnpm test`.
 
+Extensions count what each request did with `context.usage`: how it was answered,
+the calls it made to the service behind the extension, and their cost in the
+service's unit. Nap keeps the counts per hour and nap in D1 (`extension_usage`,
+90 days) and shows them on `/usage` to everyone signed in, so people can see
+which naps use up a service's hourly limits. Naps the viewer cannot open show
+only who owns them.
+
 ### The kit
 
 `kit/` is the project agents start a content page from: React, Tailwind,

@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as UsageRouteImport } from './routes/usage'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as InstallRouteImport } from './routes/install'
 import { Route as ConnectRouteImport } from './routes/connect'
@@ -18,6 +19,7 @@ import { Route as AppRouteImport } from './routes/app'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as RequestsIdRouteImport } from './routes/requests.$id'
 import { Route as ClaimIdRouteImport } from './routes/claim.$id'
+import { Route as ApiUsageRouteImport } from './routes/api/usage'
 import { Route as ApiUploadsRouteImport } from './routes/api/uploads'
 import { Route as ApiUploadRouteImport } from './routes/api/upload'
 import { Route as ApiTokensRouteImport } from './routes/api/tokens'
@@ -48,6 +50,11 @@ import { Route as ApiDraftsIdPreviewSplatRouteImport } from './routes/api/drafts
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsageRoute = UsageRouteImport.update({
+  id: '/usage',
+  path: '/usage',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -88,6 +95,11 @@ const RequestsIdRoute = RequestsIdRouteImport.update({
 const ClaimIdRoute = ClaimIdRouteImport.update({
   id: '/claim/$id',
   path: '/claim/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiUsageRoute = ApiUsageRouteImport.update({
+  id: '/api/usage',
+  path: '/api/usage',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiUploadsRoute = ApiUploadsRouteImport.update({
@@ -228,6 +240,7 @@ export interface FileRoutesByFullPath {
   '/connect': typeof ConnectRoute
   '/install': typeof InstallRoute
   '/settings': typeof SettingsRoute
+  '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/api/app': typeof ApiAppRoute
   '/api/apps': typeof ApiAppsRoute
@@ -241,6 +254,7 @@ export interface FileRoutesByFullPath {
   '/api/tokens': typeof ApiTokensRouteWithChildren
   '/api/upload': typeof ApiUploadRoute
   '/api/uploads': typeof ApiUploadsRouteWithChildren
+  '/api/usage': typeof ApiUsageRoute
   '/claim/$id': typeof ClaimIdRoute
   '/requests/$id': typeof RequestsIdRoute
   '/api/access-requests/$id': typeof ApiAccessRequestsIdRoute
@@ -265,6 +279,7 @@ export interface FileRoutesByTo {
   '/connect': typeof ConnectRoute
   '/install': typeof InstallRoute
   '/settings': typeof SettingsRoute
+  '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/api/app': typeof ApiAppRoute
   '/api/apps': typeof ApiAppsRoute
@@ -278,6 +293,7 @@ export interface FileRoutesByTo {
   '/api/tokens': typeof ApiTokensRouteWithChildren
   '/api/upload': typeof ApiUploadRoute
   '/api/uploads': typeof ApiUploadsRouteWithChildren
+  '/api/usage': typeof ApiUsageRoute
   '/claim/$id': typeof ClaimIdRoute
   '/requests/$id': typeof RequestsIdRoute
   '/api/access-requests/$id': typeof ApiAccessRequestsIdRoute
@@ -303,6 +319,7 @@ export interface FileRoutesById {
   '/connect': typeof ConnectRoute
   '/install': typeof InstallRoute
   '/settings': typeof SettingsRoute
+  '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/api/app': typeof ApiAppRoute
   '/api/apps': typeof ApiAppsRoute
@@ -316,6 +333,7 @@ export interface FileRoutesById {
   '/api/tokens': typeof ApiTokensRouteWithChildren
   '/api/upload': typeof ApiUploadRoute
   '/api/uploads': typeof ApiUploadsRouteWithChildren
+  '/api/usage': typeof ApiUsageRoute
   '/claim/$id': typeof ClaimIdRoute
   '/requests/$id': typeof RequestsIdRoute
   '/api/access-requests/$id': typeof ApiAccessRequestsIdRoute
@@ -342,6 +360,7 @@ export interface FileRouteTypes {
     | '/connect'
     | '/install'
     | '/settings'
+    | '/usage'
     | '/welcome'
     | '/api/app'
     | '/api/apps'
@@ -355,6 +374,7 @@ export interface FileRouteTypes {
     | '/api/tokens'
     | '/api/upload'
     | '/api/uploads'
+    | '/api/usage'
     | '/claim/$id'
     | '/requests/$id'
     | '/api/access-requests/$id'
@@ -379,6 +399,7 @@ export interface FileRouteTypes {
     | '/connect'
     | '/install'
     | '/settings'
+    | '/usage'
     | '/welcome'
     | '/api/app'
     | '/api/apps'
@@ -392,6 +413,7 @@ export interface FileRouteTypes {
     | '/api/tokens'
     | '/api/upload'
     | '/api/uploads'
+    | '/api/usage'
     | '/claim/$id'
     | '/requests/$id'
     | '/api/access-requests/$id'
@@ -416,6 +438,7 @@ export interface FileRouteTypes {
     | '/connect'
     | '/install'
     | '/settings'
+    | '/usage'
     | '/welcome'
     | '/api/app'
     | '/api/apps'
@@ -429,6 +452,7 @@ export interface FileRouteTypes {
     | '/api/tokens'
     | '/api/upload'
     | '/api/uploads'
+    | '/api/usage'
     | '/claim/$id'
     | '/requests/$id'
     | '/api/access-requests/$id'
@@ -454,6 +478,7 @@ export interface RootRouteChildren {
   ConnectRoute: typeof ConnectRoute
   InstallRoute: typeof InstallRoute
   SettingsRoute: typeof SettingsRoute
+  UsageRoute: typeof UsageRoute
   WelcomeRoute: typeof WelcomeRoute
   ApiAppRoute: typeof ApiAppRoute
   ApiAppsRoute: typeof ApiAppsRoute
@@ -467,6 +492,7 @@ export interface RootRouteChildren {
   ApiTokensRoute: typeof ApiTokensRouteWithChildren
   ApiUploadRoute: typeof ApiUploadRoute
   ApiUploadsRoute: typeof ApiUploadsRouteWithChildren
+  ApiUsageRoute: typeof ApiUsageRoute
   ClaimIdRoute: typeof ClaimIdRoute
   RequestsIdRoute: typeof RequestsIdRoute
   ApiAccessRequestsIdRoute: typeof ApiAccessRequestsIdRoute
@@ -482,6 +508,13 @@ declare module '@tanstack/react-router' {
       path: '/welcome'
       fullPath: '/welcome'
       preLoaderRoute: typeof WelcomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/usage': {
+      id: '/usage'
+      path: '/usage'
+      fullPath: '/usage'
+      preLoaderRoute: typeof UsageRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -538,6 +571,13 @@ declare module '@tanstack/react-router' {
       path: '/claim/$id'
       fullPath: '/claim/$id'
       preLoaderRoute: typeof ClaimIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/usage': {
+      id: '/api/usage'
+      path: '/api/usage'
+      fullPath: '/api/usage'
+      preLoaderRoute: typeof ApiUsageRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/uploads': {
@@ -802,6 +842,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectRoute: ConnectRoute,
   InstallRoute: InstallRoute,
   SettingsRoute: SettingsRoute,
+  UsageRoute: UsageRoute,
   WelcomeRoute: WelcomeRoute,
   ApiAppRoute: ApiAppRoute,
   ApiAppsRoute: ApiAppsRoute,
@@ -815,6 +856,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTokensRoute: ApiTokensRouteWithChildren,
   ApiUploadRoute: ApiUploadRoute,
   ApiUploadsRoute: ApiUploadsRouteWithChildren,
+  ApiUsageRoute: ApiUsageRoute,
   ClaimIdRoute: ClaimIdRoute,
   RequestsIdRoute: RequestsIdRoute,
   ApiAccessRequestsIdRoute: ApiAccessRequestsIdRoute,

@@ -6,6 +6,7 @@ import type {
   NapGroups,
 } from "../../nap.extension.ts";
 import type { Identity } from "~/lib/nap-server";
+import { recordUsage } from "~/lib/extension-usage";
 import { liveSealed, networkRule } from "~/lib/network";
 import { canViewSite } from "~/lib/site-data";
 import { Database } from "~/server/database";
@@ -98,6 +99,15 @@ export const handleExtensionRequest = Effect.fn("handleExtensionRequest")(functi
       else pending.push(logged);
     },
     log: (message, fields) => log(name, message, fields),
+    usage: (entry) => {
+      const run = Effect.runPromise(
+        recordUsage(db, name, slug, entry).pipe(
+          Effect.catchCause((cause) => Effect.logError("Counting extension usage failed", cause)),
+        ),
+      );
+      if (waitUntil) waitUntil(run);
+      else pending.push(run);
+    },
   };
 
   const response = yield* Effect.tryPromise({
@@ -114,7 +124,8 @@ export const handleExtensionRequest = Effect.fn("handleExtensionRequest")(functi
       ),
     ),
   );
-  if (pending.length) yield* Effect.promise(() => Promise.all(pending));
+  // Background work may add more (a refresh counts its usage when it ends).
+  while (pending.length) yield* Effect.promise(() => Promise.all(pending.splice(0)));
 
   const headers = new Headers(response.headers);
   if (!headers.has("cache-control")) headers.set("cache-control", "no-store");

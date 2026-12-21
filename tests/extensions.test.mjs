@@ -27,7 +27,8 @@ const { napConfig } = await import("../nap.config.ts");
 napConfig.sleep = {};
 const { handleExtensionRequest, clientTypesWithExtensions, groupsOf } =
   await import("../src/lib/extensions.ts");
-const { respond } = await import("../src/server/runtime.ts");
+const { respond, runNap } = await import("../src/server/runtime.ts");
+const { usageReport } = await import("../src/lib/extension-usage.ts");
 const { findExtensions, findGroups, extensionFiles, clientModuleSource, serverModuleSource } =
   await import("../scripts/lib/extensions.ts");
 const { renderInstructions } = await import("../src/lib/instructions-text.ts");
@@ -154,6 +155,75 @@ test("an extension gets the path, the page, the viewer, and only its own secrets
   assert.match([...env.objects.keys()][0], /^extension-cache\/echo\/[0-9a-f]{64}$/);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+});
+
+test("usage is counted per hour, nap, label, and outcome, and reported without private naps", async () => {
+  const env = environment();
+  const counter = {
+    name: "counter",
+    types: null,
+    instructions: null,
+    server: {
+      summary: "Counts",
+      usage: { cost: "units" },
+      async handle(request, context) {
+        const asked = new URL(request.url).searchParams.get("o");
+        if (asked === "fetched")
+          context.usage({ outcome: "fetched", calls: 1, cost: 40, label: "q" });
+        else context.usage({ outcome: "cached", label: "q" });
+        // A refresh after the response is no page's request.
+        context.waitUntil(
+          Promise.resolve().then(() =>
+            context.usage({ outcome: "refreshed", calls: 2, cost: -5, background: true }),
+          ),
+        );
+        return Response.json({});
+      },
+    },
+  };
+  const ask = (slug, outcome) => {
+    const path = "counter/x";
+    const request = new Request(`https://${slug}.nap.test/_nap/ext/${path}?o=${outcome}`);
+    const identity = { email: OWNER, name: OWNER };
+    return respond(env, handleExtensionRequest([counter], slug, request, identity, path));
+  };
+  await ask("board", "fetched");
+  await ask("board", "cached");
+  await ask("chart", "cached");
+
+  const report = await runNap(env, usageReport([counter], OWNER, 7));
+  const board = report.totals.find((total) => total.nap === "board");
+  assert.deepEqual(
+    { requests: board.requests, calls: board.calls, cost: board.cost },
+    { requests: 2, calls: 5, cost: 40 },
+  );
+  assert.equal(report.naps.board.title, "Board");
+  assert.equal(report.busiest[0].cost, 40);
+  assert.deepEqual(
+    report.labels
+      .filter((row) => row.nap === "board")
+      .map((row) => [row.label, row.outcome, row.requests, row.calls])
+      .sort(),
+    [
+      ["", "refreshed", 0, 4],
+      ["q", "cached", 1, 0],
+      ["q", "fetched", 1, 1],
+    ],
+  );
+  assert.deepEqual(report.extensions, [
+    { name: "counter", summary: "Counts", cost: "units", format: "number" },
+  ]);
+
+  // Someone who cannot open the naps sees who owns them, not what they are.
+  const other = await runNap(env, usageReport([counter], STRANGER, 7));
+  assert.equal(other.naps.board, undefined);
+  const hidden = Object.values(other.naps);
+  assert.equal(hidden.length, 2);
+  assert.ok(hidden.every((nap) => nap.state === "private" && !nap.slug && !nap.title));
+  assert.equal(
+    other.totals.reduce((sum, total) => sum + total.requests, 0),
+    3,
+  );
 });
 
 test("an extension hears which of the deployment's groups the viewer is in", async (t) => {

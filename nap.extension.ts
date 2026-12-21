@@ -33,6 +33,12 @@ export type NapExtension = {
   /** Names of the secrets the extension reads from NAP_EXTENSION_SECRETS. */
   secrets?: ReadonlyArray<string>;
   /**
+   * How the usage page (/usage) shows the `cost` the extension counts with `context.usage`:
+   * `cost` names its unit, such as "Amplitude cost" or "bytes billed", and `format: "bytes"`
+   * shows it as a size. Left out, the page shows no cost.
+   */
+  usage?: { cost: string; format?: "number" | "bytes" };
+  /**
    * Answers a page's request to /_nap/ext/<name>/<path>. Errors should be JSON `{ "error" }` with
    * a fitting status, which the client kit turns into a NapError. A thrown error becomes a 500.
    */
@@ -67,6 +73,26 @@ export type NapExtensionContext = {
   waitUntil(promise: Promise<unknown>): void;
   /** Writes one JSON line to the Worker's logs. Never log secrets. */
   log(message: string, fields?: Record<string, unknown>): void;
+  /**
+   * Counts what a request did, for the usage page (/usage), where people see which naps make the
+   * extension call the service behind it, how often, and at what cost. Call it once per request
+   * that reaches the service's data (not for refusals), and once for each refresh in the
+   * background (`background: true`, which is not a page's request). Nap adds the page and the
+   * hour, and writes after the response; it never fails the request.
+   *
+   * - outcome: how it was answered, such as "cached" or "fetched".
+   * - calls: calls made to the service for it, 0 when a stored result was enough.
+   * - cost: what they cost in the service's unit (NapExtension.usage).
+   * - label: what in the service, such as the endpoint or the account. Keep it to a few values:
+   *   Nap counts per label, and cuts it at 100 characters.
+   */
+  usage(entry: {
+    outcome: string;
+    calls?: number;
+    cost?: number;
+    label?: string;
+    background?: boolean;
+  }): void;
 };
 
 /**

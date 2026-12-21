@@ -1,4 +1,5 @@
 import {
+  ActivityIcon,
   ArrowDownUpIcon,
   BotIcon,
   FileIcon,
@@ -229,6 +230,12 @@ function AccountMenu({ profile }: { profile: Profile }) {
             <DropdownMenuItem render={<a href="/settings" />}>
               <SettingsIcon />
               Settings
+            </DropdownMenuItem>
+          )}
+          {profile.usage && (
+            <DropdownMenuItem render={<a href="/usage" />}>
+              <ActivityIcon />
+              Data usage
             </DropdownMenuItem>
           )}
           <DropdownMenuItem render={<a href="/cdn-cgi/access/logout" />}>

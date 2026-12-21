@@ -86,6 +86,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "requests",
   "s", // local sites, /s/<slug>/
   "settings",
+  "usage",
   "a", // old local artifact links, /a/<id>
   "welcome",
   "_nap",

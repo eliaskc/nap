@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect } from "effect";
+import { EXTENSIONS } from "~/lib/extension-registry";
 import { signedIn } from "~/lib/nap-server";
 import { findPerson } from "~/lib/profiles";
 import { Database } from "~/server/database";
@@ -21,7 +22,13 @@ export const Route = createFileRoute("/api/me")({
             );
             const person = yield* findPerson(identity.email);
             return json({
-              profile: profile && { ...profile, shape: person.shape, color: person.color },
+              profile: profile && {
+                ...profile,
+                shape: person.shape,
+                color: person.color,
+                // The usage page (/usage) is there when the deployment has extensions.
+                usage: EXTENSIONS.length > 0,
+              },
             });
           }),
         ),

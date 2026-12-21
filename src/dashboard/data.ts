@@ -59,6 +59,8 @@ export type Profile = {
   avatarColor: string | null;
   shape?: Shape;
   color?: Color;
+  /** Whether the deployment has extensions, whose usage /usage shows. */
+  usage?: boolean;
 };
 
 /** One thing on the dashboard: a nap or an app. */
