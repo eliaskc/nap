@@ -11,6 +11,7 @@ import {
   ChartTooltipContent,
 } from "~/components/ui/chart";
 import { Skeleton } from "~/components/ui/skeleton";
+import { Card } from "~/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import type { UsageCounts, UsageReport } from "~/lib/extension-usage";
 import { cn } from "~/lib/utils";
@@ -53,7 +54,6 @@ type State =
 function UsagePage() {
   const [days, setDays] = React.useState(7);
   const [state, setState] = React.useState<State>({ kind: "loading" });
-  const [chosen, setChosen] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -79,11 +79,6 @@ function UsagePage() {
   }, [days]);
 
   const report = state.kind === "ready" ? state.report : null;
-  // The chosen extension, else the first that was used in the range.
-  const extension =
-    report?.extensions.find((entry) => entry.name === chosen) ??
-    report?.extensions.find((entry) => report.totals.some((t) => t.extension === entry.name)) ??
-    report?.extensions[0];
 
   return (
     <main className="min-h-dvh bg-background p-5 text-foreground">
@@ -115,25 +110,12 @@ function UsagePage() {
 
         {state.kind === "loading" && <Skeleton className="h-96" />}
         {state.kind === "error" && <p className="text-sm text-destructive">{state.message}</p>}
-        {report && !extension && (
+        {report && report.extensions.length === 0 && (
           <p className="text-sm text-muted-foreground">This {NAP_NAME} has no data APIs.</p>
         )}
-        {report && extension && (
-          <>
-            {report.extensions.length > 1 && (
-              <Tabs value={extension.name} onValueChange={(value) => setChosen(String(value))}>
-                <TabsList variant="line" className="-mb-2">
-                  {report.extensions.map((entry) => (
-                    <TabsTrigger key={entry.name} value={entry.name} className="px-2 font-mono">
-                      nap.{entry.name}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
-            )}
-            <ExtensionUsage key={extension.name} extension={extension} report={report} />
-          </>
-        )}
+        {report?.extensions.map((extension) => (
+          <ExtensionUsage key={extension.name} extension={extension} report={report} />
+        ))}
       </div>
     </main>
   );
@@ -145,13 +127,6 @@ function ExtensionUsage({ extension, report }: { extension: Extension; report: U
   const totals = report.totals
     .filter((total) => total.extension === extension.name)
     .sort((a, b) => measure(b) - measure(a) || b.requests - a.requests);
-  if (totals.length === 0) {
-    return (
-      <p className="py-10 text-center text-sm text-muted-foreground">
-        No nap used nap.{extension.name} in this range.
-      </p>
-    );
-  }
   const sum = totals.reduce(
     (all, total) => ({
       requests: all.requests + total.requests,
@@ -163,30 +138,65 @@ function ExtensionUsage({ extension, report }: { extension: Extension; report: U
   const busiest = report.busiest.find((hour) => hour.extension === extension.name);
   const coloured = totals.filter((total) => measure(total) > 0).slice(0, COLOURS.length);
 
+  const used = totals.length > 0;
+  // Open when it was used. Choosing wins from then on.
+  const [toggled, setToggled] = React.useState<boolean | null>(null);
+  const open = used && (toggled ?? true);
+
   return (
-    <section className="flex flex-col gap-6">
-      <dl className="flex flex-wrap gap-x-10 gap-y-3">
-        <Stat label="Calls" value={formatNumber(sum.calls)} />
-        <Stat label="Requests" value={formatNumber(sum.requests)} />
-        <Stat
-          label="From shared results"
-          value={sum.requests ? `${Math.round(sharedShare(sum) * 100)}%` : "–"}
+    <Card className="gap-0 py-0">
+      <button
+        type="button"
+        disabled={!used}
+        aria-expanded={open}
+        onClick={() => setToggled(!open)}
+        className="flex items-center gap-2 px-4 py-3 text-left enabled:hover:bg-muted/40"
+      >
+        <ChevronRightIcon
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-90",
+            !used && "opacity-0",
+          )}
         />
-        {byCost && (
-          <Stat label={capitalize(extension.cost!)} value={formatShort(sum.cost, extension)} />
-        )}
-        {busiest && (
-          <Stat
-            label={`Busiest hour, ${formatHour(busiest.hour)}`}
-            value={
-              byCost ? formatShort(busiest.cost, extension) : `${formatNumber(busiest.calls)} calls`
-            }
-          />
-        )}
-      </dl>
-      <UsageChart extension={extension} report={report} coloured={coloured} />
-      <NapTable extension={extension} report={report} totals={totals} coloured={coloured} />
-    </section>
+        <span className="font-mono font-medium">nap.{extension.name}</span>
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+          {!used
+            ? "Not used in this range"
+            : `${formatNumber(sum.calls)} ${sum.calls === 1 ? "call" : "calls"}` +
+              (byCost
+                ? ` · ${formatShort(sum.cost, extension)}${extension.format === "bytes" ? "" : ` ${extension.cost}`}`
+                : "")}
+        </span>
+      </button>
+      {open && (
+        <div className="flex flex-col gap-6 border-t px-4 py-4">
+          <dl className="flex flex-wrap gap-x-10 gap-y-3">
+            <Stat label="Calls" value={formatNumber(sum.calls)} />
+            <Stat label="Requests" value={formatNumber(sum.requests)} />
+            <Stat
+              label="From shared results"
+              value={sum.requests ? `${Math.round(sharedShare(sum) * 100)}%` : "–"}
+            />
+            {byCost && (
+              <Stat label={capitalize(extension.cost!)} value={formatShort(sum.cost, extension)} />
+            )}
+            {busiest && (
+              <Stat
+                label={`Busiest hour, ${formatHour(busiest.hour)}`}
+                value={
+                  byCost
+                    ? formatShort(busiest.cost, extension)
+                    : `${formatNumber(busiest.calls)} calls`
+                }
+              />
+            )}
+          </dl>
+          <UsageChart extension={extension} report={report} coloured={coloured} />
+          <NapTable extension={extension} report={report} totals={totals} coloured={coloured} />
+        </div>
+      )}
+    </Card>
   );
 }
 
