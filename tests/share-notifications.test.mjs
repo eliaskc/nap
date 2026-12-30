@@ -279,7 +279,10 @@ test("Slack: wishing for email counts once and keeps the messages coming", async
   await click(env, "U_ANNA", menu("email:quiz"));
   await click(env, "U_ANNA", menu("email:quiz"));
   const wished = slack.responses.at(-1);
-  assert.match(contextText(wished), /Noted\. _Elias plz add email instead of Slack,,,_/);
+  // The admin's name comes from the instance's config, which CI takes from instance.example.
+  assert.ok(
+    contextText(wished).includes(`Noted. _${napConfig.admin} plz add email instead of Slack,,,_`),
+  );
   assert.deepEqual(
     wished.blocks[0].accessory.options.map((option) => option.value),
     ["mute:quiz"],
