@@ -697,7 +697,7 @@ export default function KitchenSink() {
         </Bento>
       </Section>
 
-      <Section level={3} title="Tile recipes" lede="The drawings in KIT.md, built from src/examples/TileRecipes.tsx. Starting points for a page's own drawings, not a menu.">
+      <Section level={3} title="Tile recipes" lede="The drawings in src/examples/TileRecipes.tsx. Starting points for a page's own drawings, not a menu.">
         <TileRecipes />
       </Section>
 

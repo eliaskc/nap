@@ -6,10 +6,8 @@ self-contained `dist/index.html`. The components give you building blocks; how y
 up to you. Each Nap serves the kit with its own themes and may add components; what this page
 says after "On this Nap" is that Nap's own.
 
-Use the kit for pages that are mostly content: reports, write-ups, explainers, dashboards, and
-decks of slides. A page
-that is a single canvas or a game, or anything without Node, is fine as plain HTML. You can also
-skip the kit, or take only its theme.
+Use it for pages that are mostly content: reports, explainers, dashboards and decks. A canvas or a
+game, or anything without Node, is fine as plain HTML. You can also take only the theme.
 
 ## Start and build
 
@@ -27,17 +25,14 @@ node scripts/shot.mjs out.png 1400 dark full   # screenshot dist/index.html; 390
 - Write the page in `src/App.tsx` (it starts as a stub). Put images in `src/assets/` and `import` them;
   they are inlined.
 - `pnpm build` type-checks first (`tsc -b`), then bundles. A type error stops the build.
-- `src/examples/KitchenSink.tsx` renders every component with sample content. It is a good place
-  to copy usage from; it is not part of a normal build (`pnpm build:kitchen` builds it separately).
-  Next to it are two small whole pages: `BoardExample.tsx` (a page that opens on a board, `/?board`)
-  and `WovenExample.tsx` (tiles woven into the sections, `/?woven`), and `TileRecipes.tsx`.
+- Copy usage from `src/examples/KitchenSink.tsx`. Next to it are whole pages: `BoardExample.tsx`
+  (`/?board`), `WovenExample.tsx` (`/?woven`) and `DashboardExample.tsx` (`/?dashboard`).
 - The page runs in an iframe under the Nap bar. Light/dark follows the system through the script
   in `index.html`; there is no toggle. Every link that leaves the page opens in a new tab
   (`KitRoot` in `main.tsx` does this), so plain `<a href>` is fine. Don't use `window.top`, and
   don't size anything with `vh`: the iframe can be any height.
-- `dist/index.html` sizes: about 360 kB for the stub page (React ≈200 kB, CSS ≈115 kB), plus a
-  theme's fonts. Motion (`Segmented`, `StageSwitcher`) adds ≈140 kB, charts ≈380 kB, `Code`
-  ≈470 kB, `Diff` ≈830 kB. The kitchen sink with everything is 2.6 MB.
+- Weight: the stub page is about 360 kB. Charts add ≈380 kB, `Code` ≈470 kB, `Diff` ≈830 kB and
+  `Segmented`/`StageSwitcher` ≈140 kB.
 
 ## Imports
 
@@ -58,8 +53,8 @@ Base UI's `Select` shows the raw value in the trigger unless you pass `items` (v
 for example `<Select items={{ eu: 'europe-north1' }}>`. Wrap the items in `SelectGroup` as the shadcn
 examples do; its padding is what lines the open list up with the trigger.
 
-Every component's full props are typed and commented in `src/kit/*.tsx`. Read the source for
-anything not covered here.
+This page says which part to use when. Props are typed and commented in `src/kit/*.tsx`, and
+`src/examples/KitchenSink.tsx` uses every part.
 
 ## Theme
 
@@ -112,8 +107,7 @@ Never hard-code hex.
   lines for n/a or planned), `kit-scroll` (sideways scroll box), `kit-prose` (= `<Prose>`),
   `press` (slight scale while pressed, for your own compact buttons; it carries the colour
   transitions too, so don't add `transition-*` next to it) and `press-row` (a tint for full-width rows).
-- Scrollbars are styled everywhere (page, diagrams, menus): no track and a slim rounded thumb in
-  ink that darkens on hover, in both modes. Hide one with `no-scrollbar`; don't restyle them per element.
+- Scrollbars are styled everywhere; `no-scrollbar` hides one.
 - Radii: 22 px for a surface on the page, 12 px for anything inside one (see Surfaces), pills
   full. Motion: `ease` from `@/kit` (`[0.22, 1, 0.36, 1]`), also the default curve of every
   Tailwind `transition-*` class (`ease-out-soft`).
@@ -135,12 +129,6 @@ same classes for your own boxes instead of a border and a background.
 - A surface gets the 22 px corner by itself, and the 12 px one when it is inside another surface
   or a tile. Don't set a radius on it, and don't nest more than one level.
 - `surface-toned` takes its colour from `--tone`: `style={{ '--tone': 'var(--warn)' }}`.
-- The values are tokens (`--surface-radius`, `--surface-fill`, `--surface-ring`, `--surface-lift`,
-  …), so a theme can change the depth for every part at once.
-
-```tsx
-<div className="surface-flat p-4">A box of your own.</div>
-```
 
 ## Page
 
@@ -161,19 +149,10 @@ readable measure; put what should fill the width in `Wide` or `Section`, and lay
 Tailwind grids and flex around the kit's parts. The components are parts to compose, not a template
 to fill in.
 
-```tsx
-<Page indexTitle="Storage memo">…</Page>
-```
-
 **`Section`**: a titled part; registers itself in the index. Props: `title`, `eyebrow`, `lede`,
 `level` (2 or 3), `index` (label, or `false`), `id`. On a numbered page the eyebrow reads
 "02 · The plan". Without an `eyebrow` it shows the `index` label when that differs from the
 title, and otherwise only the number, so a short `index` label is all a section needs.
-
-```tsx
-<Section eyebrow="The plan" title="Three tracks" lede="A and B run in parallel.">…</Section>
-<Section index="What it cost" title="£41k a year, against what it took to collect it">…</Section>
-```
 
 **`Title`**: the page `h1`. `eyebrow` is one quiet sentence-case line above it (what this is,
 whose, when); `size="md"` for a smaller title.
@@ -186,13 +165,6 @@ Running text keeps to about 72 characters a line (34em); tables and code use the
 and table cells use tabular numbers.
 **`Wide`**: makes any block span the full content width.
 
-```tsx
-<Title eyebrow="Recommendation · backend storage">Blobs to GCS now.</Title>
-<Lede>Build a <strong>general Vault</strong> …</Lede>
-<Facts items={[{ value: '≈ $145k', label: 'saved per year' }, { value: '2 months', label: 'to pay for itself' }]} />
-<Prose><p>…</p><ul><li>…</li></ul></Prose>
-```
-
 ## Content
 
 **`Stat`**: a number with dimmed prefix/unit, a label and a note. Props: `value`, `pre`, `unit`,
@@ -201,79 +173,33 @@ and table cells use tabular numbers.
 **`Num`**: the inline version: `<Num pre="≈" value="$145k" unit="/yr" />`.
 **`Morph`**: animates a changing number or word (torph): `value={<Morph>{total}</Morph>}`.
 
-```tsx
-<Stat label="Saved per year" tone="orange" size="xl" pre="≈" value="$145k" unit="/yr" note="blobs to GCS" />
-<StatRow items={[{ value: '−88', unit: '%', note: 'Datastore storage' }, { value: '1', unit: '×', note: 'copies' }]} />
-```
-
 **`Takeaway`**: the one thing to know: larger text on a toned surface, with a small label
 (default "In short"). `label`, `tone`.
-
-```tsx
-<Takeaway>Move the blobs now; it pays for itself in two months.</Takeaway>
-```
 
 **`Callout`**: an aside on a toned surface: `kind` `note` | `warn` | `question` | `good` | `bad`;
 `title`, `label` (the small line that names the kind).
 
-```tsx
-<Callout kind="question" title="Regional or dual-region?">Decide before the backfill.</Callout>
-```
-
 **`MarginNote`**: sits in the right margin on wide screens, inline on narrow ones. Place it
 directly before the block it belongs to. `label`, `title`, `tone` (default peach), `icon`.
-
-```tsx
-<MarginNote label="Open · owners" title="Who owns B?">Needs a name before May.</MarginNote>
-<Prose><p>…</p></Prose>
-```
 
 **`Disclosure`**: animated expand/collapse. `label`, `meta` (right-hand text), `defaultOpen`,
 `open`/`onOpenChange`, `variant` (`line` | `card`). Wrap a run of line disclosures in
 **`DisclosureGroup`**. **`Reveal`** is the bare animation (`open`, children) for your own toggles.
 
-```tsx
-<DisclosureGroup>
-  <Disclosure label="Why not keep them in Datastore?" meta="cost">…</Disclosure>
-  <Disclosure label="Rollback">…</Disclosure>
-</DisclosureGroup>
-```
-
 **`Compare`**: before/after, A/B or options as rows. A table on wide screens, cards on phones.
 `columns` (`label`, `sub`, `tone`), `rows` (`label`, `cells[]`, `note`), `emphasis` (column index:
 that column stands on a toned surface, in its `tone`).
 
-```tsx
-<Compare emphasis={1} columns={[{ label: 'Today' }, { label: 'After', tone: 'teal' }]}
-  rows={[{ label: 'Deletes', cells: ['Soft flag', 'Purged after 30 days'] }]} />
-```
-
 **`Tag`**: small uppercase flag (`tone`, `variant` `outline`|`soft`, `icon` `diamond`|`dot`).
 **`Chip`**: normal-case pill for names/filters; `mono`, `selected`, `onClick` makes it a toggle.
-
-```tsx
-<Tag tone="peach" icon="diamond">Region</Tag> <Chip mono>app-events</Chip>
-```
 
 **`Steps`**: a numbered list with a rail, for a real sequence. `items` (`title`, `body`, `meta`,
 `tone`, `detail` → expandable), `start`.
 
-```tsx
-<Steps items={[{ title: 'Create the bucket', body: 'Soft delete on.' }, { title: 'Backfill', detail: '…' }]} />
-```
-
 **`KeyValue`**: labelled facts. `items` (`k`, `v`, `mono`, `note`), `cols` (1 or 2).
-
-```tsx
-<KeyValue items={[{ k: 'Bucket', v: 'app-events', mono: true }, { k: 'Owner', v: 'Backend' }]} />
-```
 
 **`QuoteCards`**: voices side by side as raised cards, two per row from a tablet up. `quotes`
 (`text`, `by`), `wide`. One quote inside running text is a `<blockquote>` in `Prose`.
-
-```tsx
-<QuoteCards quotes={[{ text: 'I had not been in for two years because of one book.', by: 'Reader, Northside' }, { text: '…', by: '…' }]} />
-```
 
 **`Legend`**: small key: `items` (`label`, `tone` or `color`, `kind` `line`|`dashed`|`box`|`dot`|`hatch`).
 
@@ -413,102 +339,12 @@ written into the drawing. Say what it shows in `label` (`TileDraw`) or
 
 ### Recipes
 
-Starting points for the common plain pictures, not a list to choose from: reach for one only when the
-subject really is a share, a count or a trend, and change it until it is about your content.
-They are the functions in `src/examples/TileRecipes.tsx`, shown on one board in the kitchen sink.
+`src/examples/TileRecipes.tsx` has the common plain pictures: a share as a ring, "x in every 100"
+as dots, a few bars, a number over its curve, a sentence. Reach for one only when the subject
+really is a share, a count or a trend, and change it until it is about your content.
 
-**A share as a ring**, the number in the middle:
-
-```tsx
-export function RingRecipe({ value }: { value: number }) {
-  const C = 2 * Math.PI * 50
-  return (
-    <div className="relative mx-auto aspect-square max-h-full min-h-0">
-      <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden>
-        <circle cx="60" cy="60" r="50" fill="none" stroke={tile.on4} strokeWidth="9" />
-        <circle cx="60" cy="60" r="50" fill="none" stroke={tile.accent} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(value / 100) * C} ${C}`} />
-      </svg>
-      <div className="absolute inset-0 grid place-items-center">
-        <TileNumber size="inset" unit="%">
-          {value}
-        </TileNumber>
-      </div>
-    </div>
-  )
-}
-```
-
-**"x in every 100" as dots:**
-
-```tsx
-export function DotsRecipe({ base, value }: { base: number; value: number }) {
-  return (
-    <svg viewBox="0 0 100 100" className="mx-auto aspect-square max-h-full min-h-0" role="img" aria-label={`${value} of 100, up from ${base}`}>
-      {Array.from({ length: 100 }, (_, i) => (
-        <circle key={i} cx={5 + (i % 10) * 10} cy={95 - Math.floor(i / 10) * 10} r={3.3} fill={i < base ? tile.on3 : i < value ? tile.accent : tile.on4} />
-      ))}
-    </svg>
-  )
-}
-```
-
-**A few bars with their values** (plain elements, no SVG):
-
-```tsx
-export function BarsRecipe({ rows, max }: { rows: Array<{ label: string; value: number; head?: boolean }>; max: number }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col justify-between" role="img" aria-label={rows.map((r) => `${r.label} ${r.value}`).join(', ')}>
-      {rows.map((r) => (
-        <div key={r.label} className="grid grid-cols-[minmax(56px,34%)_minmax(0,1fr)_30px] items-center gap-2.5 text-[13px] leading-[1.2]">
-          <div className="truncate" style={{ color: r.head ? tile.on : tile.on2 }}>
-            {r.label}
-          </div>
-          <div className="h-[9px] rounded-full" style={{ width: `${(r.value / max) * 100}%`, background: r.head ? tile.accent : tile.accent2 }} />
-          <div className="tnum text-right font-medium">{r.value}</div>
-        </div>
-      ))}
-    </div>
-  )
-}
-```
-
-**A number over its curve** (`TileDraw`, in a `tone` tile under a `TileLabel` and a `TileNumber`):
-
-```tsx
-export function AreaRecipe({ values, label }: { values: number[]; label: string }) {
-  const lo = Math.min(...values)
-  const hi = Math.max(...values)
-  return (
-    <TileDraw bleed label={label}>
-      {({ w, h }) => {
-        const pts = values.map((v, i) => `${(i / (values.length - 1)) * w},${h - 4 - ((v - lo) / (hi - lo)) * (h - 12)}`).join(' ')
-        return (
-          <>
-            <polygon points={`0,${h} ${pts} ${w},${h}`} fill={tile.on4} />
-            <polyline points={pts} fill="none" stroke={tile.accent} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
-          </>
-        )
-      }}
-    </TileDraw>
-  )
-}
-```
-
-**A sentence that is the tile** (a verdict, a status):
-
-```tsx
-export function SentenceRecipe({ children }: { children: string }) {
-  return (
-    <div className="my-auto leading-[1.08] tracking-[-0.03em] text-balance" style={{ fontSize: 'clamp(19px, min(7.5cqw, 26cqh), 40px)' }}>
-      {children}
-    </div>
-  )
-}
-```
-
-**A screenshot:** an `<img>` with `className="size-full object-cover"` as the tile's only child,
-with `alt`. For a phone screen, draw the frame yourself (a rounded box in `tile.on`, the screen
-inside it) and size its contents in `cqw`.
+A screenshot is an `<img>` with `className="size-full object-cover"` and `alt` as the tile's only
+child. For a phone screen, draw the frame yourself and size its contents in `cqw`.
 
 ### Before you ship a board
 
@@ -532,14 +368,9 @@ scrolls. Keep node titles to a few words and put the rest in `sub` or `detail`.
   `detail` (makes it clickable; the detail opens under the diagram and lights up its neighbours).
 - `edges`: `from`, `to`, `label`, `tone`, `dashed`, `route` (`ortho` | `curve`), `fromSide`/`toSide`
   (`t` `b` `l` `r`), `arrow` (`end` | `both` | `none`), `labelAt`, `labelWrap`, `bend`.
-- Edge labels never hide an arrowhead. A label sits on its line as near `labelAt` (default 0.5)
-  as it can while the last stretch before the arrowhead stays clear. When an edge runs straight
-  between neighbouring columns or rows, the gaps grow to fit its label: `colGap` (default 36) and
-  `rowGap` (default 56) are minimums, and every column (row) gap widens to the widest such label.
-  Labels on those horizontal edges wrap at 88px (`labelWrap` changes it), so gaps stay narrow.
-  A label with no room on its line sits beside it (above a horizontal run, right of a vertical
-  one) and the page warns in the console, naming the edge (`a → b`), in `pnpm dev` and in
-  `scripts/shot.mjs`. Keep labels to a word or two; on a warning, shorten the label or widen the gap.
+- Keep edge labels to a word or two. `colGap` (default 36) and `rowGap` (default 56) are minimums
+  that grow to fit labels. A label without room makes the page warn in the console, in `pnpm dev` and
+  `scripts/shot.mjs`: shorten it or widen the gap.
 - `groups` (boxes behind nodes: `label`, `col`, `row`, `span`, `rowSpan`, `tone`, `dashed`),
   `lanes` (row labels), `dividers` (dashed rule under a row), `highlight` (node ids to light up;
   the rest dims), `cols`, `rowGap`, `colGap`, `minWidth`, `bare`.
@@ -560,50 +391,21 @@ scrolls. Keep node titles to a few words and put the rest in `sub` or `detail`.
 lines between lanes. `lanes` (`id`, `label`, `sub`, `tone`), `steps` (Flow nodes with `lane` instead
 of `row`), `edges`, `dividers` (`after`: lane id, `label`, `tone`; default orange).
 
-```tsx
-<Swimlane
-  lanes={[{ id: 'op', label: 'Operator', tone: 'teal' }, { id: 'ref', label: 'Reference' }]}
-  steps={[{ id: 'p', lane: 'op', col: 1, title: 'Predict' }, { id: 'm', lane: 'ref', col: 2, title: 'Match' }]}
-  edges={[{ from: 'p', to: 'm', label: 'after lock', dashed: true }]}
-  dividers={[{ after: 'op', label: 'Blinding' }]}
-/>
-```
-
 **`Sequence`**: participants and messages. `participants` (`id`, `label`, `sub`, `tone`); `items`
 are messages (`from`, `to`, `label`, `sub`, `kind` `call`|`reply`|`async`, `tone`; `from === to`
 draws a self-call), notes (`note`, `over: [ids]`) or dividers (`divider`). `numbered`, `active`
 (index to emphasise).
-
-```tsx
-<Sequence participants={[{ id: 'app', label: 'App' }, { id: 'api', label: 'API' }]}
-  items={[{ from: 'app', to: 'api', label: 'PUT /session' }, { from: 'api', to: 'app', label: '201', kind: 'reply' }]} />
-```
 
 **`Tracks`**: parallel workstreams with dependencies. `stages` is a list of rows of tracks
 (`[[f], [a, b], [c]]` = f, then a ∥ b, then c), joined by orthogonal connectors; `joins` labels
 each connector. A track has `id`, `badge`, `title`, `meta`, `tone`, `items` (`title`, `sub`, `extra`,
 `detail`), `outcome`, `ghost`. A full-width track lays its items out in columns. Stacks on phones.
 
-```tsx
-<Tracks joins={['needs 0']} stages={[
-  [{ id: 'f', badge: '0', title: 'Foundation', items: [{ title: 'Buckets' }, { title: 'IAM' }] }],
-  [{ id: 'a', badge: 'A', title: 'Notes', tone: 'teal', outcome: 'Live' }, { id: 'b', badge: 'B', title: 'Blobs', tone: 'orange' }],
-]} />
-```
-
 **`Cycle`**: a process that returns to its start: steps on a ring with arrows, `center` text,
 `active` index. A vertical list with a return rail below ≈520 px.
 
-```tsx
-<Cycle center="every release" steps={[{ title: 'Measure' }, { title: 'Decide' }, { title: 'Deploy' }]} />
-```
-
 **`Timeline`**: dated items (`date`, `title`, `body`, `state` `done`|`now`|`next`|`risk`, `tone`).
 Horizontal when it fits (`maxAcross`, default 6), else vertical; force with `layout`.
-
-```tsx
-<Timeline items={[{ date: 'Mar 3', title: 'Foundation', state: 'done' }, { date: 'Jun', title: 'Launch', state: 'next' }]} />
-```
 
 **`Matrix`**: a grid of cells with states. `rows`, `cols` (`id`, `label`, `sub`), `states`
 (id → `label`, `tone`, `fill` `solid`|`outline`|`hatch`|`empty`), `cells` (`"row:col"` → `state`,
@@ -620,15 +422,6 @@ Horizontal when it fits (`maxAcross`, default 6), else vertical; force with `lay
 (`minWidth`). `Wired` draws `wires` (same fields as Flow edges) between any descendants marked
 `data-node="id"`, laid out however you like with CSS. Labels keep clear of arrowheads as in Flow,
 but `Wired` does not grow your gaps: leave room for each label plus about 30px, or it sits beside its line.
-
-```tsx
-<DiagramFrame minWidth={560}>
-  <Wired wires={[{ from: 'a', to: 'b', label: 'calls' }]} className="grid grid-cols-2 gap-12">
-    <div data-node="a" className="rounded-xl border border-line-strong bg-paper p-3">A</div>
-    <div data-node="b" className="rounded-xl border border-line-strong bg-paper p-3">B</div>
-  </Wired>
-</DiagramFrame>
-```
 
 ## State and story
 
@@ -648,19 +441,9 @@ but `Wired` does not grow your gaps: leave room for each label plus about 30px, 
 **`Picker`**: choose one option, see what it means; list beside the view on wide screens, chips
 on phones. `options` (`id`, `label`, `sub`, plus any fields you need), `children(option)`, `label`.
 
-```tsx
-<Picker label="Kind of change" options={[{ id: 'minor', label: 'Minor release', path: ['a', 'b'] }]}>
-  {(o) => <Flow nodes={nodes} edges={edges} highlight={o.path} />}
-</Picker>
-```
-
 **`ScrollStory`**: chapters scroll beside a pinned stage that follows the active chapter.
 Readable at rest; clicking a chapter activates it; inline (chapter, then its stage) below ≈860 px.
 `chapters` (`title`, `body`, `eyebrow`, `id`), `stage(index)`.
-
-```tsx
-<ScrollStory chapters={[{ title: 'Today' }, { title: 'After B' }]} stage={(i) => <Flow … highlight={paths[i]} />} />
-```
 
 ## Data (`@/kit/charts`)
 
@@ -671,12 +454,6 @@ Series default to `--chart-1…6`. A legend appears with two or more series.
 - **`BarChart`**: grouped bars; `stacked`, `horizontal`.
 - **`LineChart`**: lines; `area` (filled), `stacked` (with `area`), `dots`.
 - **`Histogram`**: raw `values` into `bins`; `domain`, `markers` (`x`, `label`, `tone`).
-
-```tsx
-<BarChart title="Storage, TB" data={rows} x="month" stacked unit=" TB"
-  series={[{ key: 'datastore', label: 'Datastore' }, { key: 'gcs', label: 'GCS', tone: 'peach' }]} />
-<Histogram title="Latency, ms" values={ms} bins={30} markers={[{ x: 250, label: 'SLO', tone: 'bad' }]} />
-```
 
 **`Sparkline`** (from `@/kit`, no Recharts): tiny trend line. `values`, `tone`, `width`, `height`,
 `area`, `dot`.
@@ -770,30 +547,14 @@ node /tmp/nap-publish.mjs dist-slides --type slides
 swift, kotlin, go, rust… 152 languages), `title`, `lineNumbers`, `highlight` (line numbers), `wrap`,
 `maxHeight`, `caption`.
 
-```tsx
-<Code title="store.py" lang="python" lineNumbers highlight={[3]} code={source} />
-```
-
 **`Diff`** (@pierre/diffs): a unified `patch` (git diff text), or `before` + `after` + `name`.
 Split when wide, unified on phones (`layout` to force). `title`, `caption`.
 
-```tsx
-<Diff before={oldText} after={newText} name="settings.py" />
-```
-
-Both highlight with `@pierre/highlights`, whose WebAssembly is embedded as base64 in its module,
-so it inlines into the single file without extra steps (≈0.45 MB). `@pierre/diffs` would also pull
-in Shiki and every grammar (≈10 MB); `vite.config.ts` stubs Shiki out, so `Diff` always uses the
-Highlights backend. If a page needs `Code` but must stay small, render a plain
-`<Prose><pre><code>…</code></pre></Prose>` instead.
+If a page needs code but must stay small, use `<Prose><pre><code>…</code></pre></Prose>`.
 
 **`Tree`** (from `@/kit`): file tree or call tree with guide lines and collapsible branches.
 `items` (`name`, `note`, `children`, `open`, `tone`, `status` `added`|`removed`|`changed`), `mono`
 (default true), `title`.
-
-```tsx
-<Tree items={[{ name: 'src', children: [{ name: 'App.tsx', note: 'entry' }, { name: 'old.ts', status: 'removed' }] }]} />
-```
 
 ## Media
 
@@ -804,19 +565,3 @@ for charts and drawings; a screenshot needs no title.
 **`Lightbox`**: thumbnail grid that opens full-size; arrow keys and buttons move, Esc closes.
 `images` (`src`, `alt`, `label`, `caption`), `columns`, `aspect` (e.g. `"9 / 19.5"`), `fit`.
 **`PhoneFrame`**: iPhone-shaped frame for a screenshot (`src`) or live children; `width`, `caption`.
-
-```tsx
-import shot from './assets/onboarding.png'
-<Figure src={shot} alt="Onboarding step 2" caption="Step 2 asks for the alarm time." frame />
-<Figure title="Cards used again after a year away" meta="per month" caption="The peak is the month the debts were cleared.">…</Figure>
-<Lightbox columns={4} aspect="9 / 19.5" images={[{ src: shot, label: 'Step 2' }]} />
-<PhoneFrame src={shot} width={240} />
-```
-
-## Accessibility and motion
-
-Focus rings are visible (teal outline). Disclosures, nodes with detail, matrix cells, tabs and
-tiles with `to` are real buttons with ARIA state; Segmented and Picker are radio groups with arrow keys.
-`prefers-reduced-motion` removes movement and scale (presses, popup zoom, Reveal's height,
-Motion transforms) but keeps opacity and colour fades. `Reveal`/`Disclosure` are
-pure CSS; `motion` is only loaded by `Segmented`/`StageSwitcher`, `torph` only by `Morph`.

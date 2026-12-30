@@ -1,9 +1,7 @@
 /**
- * The tile recipes from KIT.md ("Bento"), as code that is built and type-checked. They are
+ * Recipes for a tile's picture (see "Bento" in KIT.md). They are
  * starting points, not components: copy one into your page and change it until it is about your
  * subject. The kitchen sink shows them on one board (`<TileRecipes />`).
- *
- * Keep KIT.md in step with this file: its recipe snippets are the bodies of these functions.
  */
 import { Bento, Tile, TileDraw, TileLabel, TileNumber, tile } from '@/kit'
 
